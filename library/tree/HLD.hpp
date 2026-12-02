@@ -3,17 +3,17 @@
 template <typename G = vector<vector<int>>>
 struct HLD {
 private:
-    void dfs_sz(int root) {
-        vector<int> vs;
-        vs.reserve(g.size());
-        par[root] = -1;
-        depth[root] = 0;
+    void dfs_sz(int start_vertex) {
+        vector<int> visit_order;
+        visit_order.reserve(g.size());
+        par[start_vertex] = -1;
+        depth[start_vertex] = 0;
         vector<int> st;
-        st.push_back(root);
+        st.push_back(start_vertex);
         while (!st.empty()) {
             int cur = st.back();
             st.pop_back();
-            vs.push_back(cur);
+            visit_order.push_back(cur);
             for (int dst : g[cur]) {
                 if (dst == par[cur]) continue;
                 par[dst] = cur;
@@ -21,8 +21,8 @@ private:
                 st.push_back(dst);
             }
         }
-        for (int i = int(vs.size()) - 1; i >= 0; i--) {
-            int cur = vs[i];
+        for (int i = int(visit_order.size()) - 1; i >= 0; i--) {
+            int cur = visit_order[i];
             size[cur] = 1;
             int heavy_pos = -1;
             int heavy_size = -1;
@@ -40,10 +40,10 @@ private:
             }
         }
     }
-    void dfs_hld(int root) {
+    void dfs_hld(int start_vertex) {
         vector<pair<int, int>> st;
-        st.emplace_back(root, 0);
-        nxt[root] = root;
+        st.emplace_back(start_vertex, 0);
+        nxt[start_vertex] = start_vertex;
         while (!st.empty()) {
             auto [cur, state] = st.back();
             st.pop_back();
