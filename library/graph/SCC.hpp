@@ -1,5 +1,56 @@
 #pragma once
 #include "library/graph/graph-template.hpp"
+
+namespace scc_detail {
+
+// CSR 上で成分番号を求める。番号は逆トポロジカル順。
+inline int reverse_components(const vector<size_t>& start, const vector<int>& edges, vector<int>& comp) {
+    const int n = start.size() - 1;
+    comp.resize(n);
+    vector<int> ord(n, -1), active;
+    struct Frame { int v, low; size_t next; };
+    vector<Frame> st;
+    active.reserve(n);
+    st.reserve(n);
+    int timer = 0, groups = 0;
+    for (int root = 0; root < n; ++root) {
+        if (ord[root] != -1) continue;
+        ord[root] = timer++;
+        active.push_back(root);
+        st.push_back({root, ord[root], start[root]});
+        while (!st.empty()) {
+            int v = st.back().v;
+            if (st.back().next < start[v + 1]) {
+                int to = edges[st.back().next++];
+                if (ord[to] == -1) {
+                    ord[to] = timer++;
+                    active.push_back(to);
+                    st.push_back({to, ord[to], start[to]});
+                } else {
+                    st.back().low = min(st.back().low, ord[to]);
+                }
+                continue;
+            }
+            int low = st.back().low;
+            if (low == ord[v]) {
+                while (true) {
+                    int u = active.back();
+                    active.pop_back();
+                    comp[u] = groups;
+                    ord[u] = n; // 確定した成分への辺はlowに影響させない。
+                    if (u == v) break;
+                }
+                ++groups;
+            }
+            st.pop_back();
+            if (!st.empty()) st.back().low = min(st.back().low, low);
+        }
+    }
+    return groups;
+}
+
+}  // namespace scc_detail
+
 // scc[k] kが属するグループのindex（トポロジカル順）
 // belong(i) i番目のグループのリスト（頂点番号の昇順）
 // dag グループを縮約した時のグラフ（多重辺は残す）
@@ -20,7 +71,6 @@ struct SCC {
     private:
         void build(bool build_dag) {
             const int n = g.size();
-            comp.resize(n);
             vector<size_t> start(n + 1);
             for (int v = 0; v < n; ++v) start[v + 1] = start[v] + g[v].size();
             vector<int> edges(start.back());
@@ -28,50 +78,7 @@ struct SCC {
                 size_t next = start[v];
                 for (const auto &to : g[v]) edges[next++] = to;
             }
-            int groups = 0;
-            {
-                vector<int> ord(n, -1), active;
-                struct Frame { int v, low; size_t next; };
-                vector<Frame> st;
-                active.reserve(n);
-                st.reserve(n);
-                int timer = 0;
-                for (int root = 0; root < n; ++root) {
-                    if (ord[root] != -1) continue;
-                    ord[root] = timer++;
-                    active.push_back(root);
-                    st.push_back({root, ord[root], start[root]});
-                    while (!st.empty()) {
-                        int v = st.back().v;
-                        if (st.back().next < start[v + 1]) {
-                            int to = edges[st.back().next++];
-                            if (ord[to] == -1) {
-                                ord[to] = timer++;
-                                active.push_back(to);
-                                st.push_back({to, ord[to], start[to]});
-                            } else {
-                                st.back().low = min(st.back().low, ord[to]);
-                            }
-                            continue;
-                        }
-                        int low = st.back().low;
-                        if (low == ord[v]) {
-                            while (true) {
-                                int u = active.back();
-                                active.pop_back();
-                                comp[u] = groups;
-                                ord[u] = n; // 確定した成分への辺はlowに影響させない。
-                                if (u == v) break;
-                            }
-                            ++groups;
-                        }
-                        st.pop_back();
-                        if (!st.empty()) {
-                            st.back().low = min(st.back().low, low);
-                        }
-                    }
-                }
-            }
+            int groups = scc_detail::reverse_components(start, edges, comp);
             if (build_dag) dag.resize(groups);
             blng.resize(groups);
             if (groups == 0) return;
