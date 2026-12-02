@@ -69,7 +69,7 @@ struct Circle {
 struct Line {
     Point a, b;
     Line() = default;
-    Line(Point a, Point b) : a(a), b(b) {}
+    Line(Point first, Point second) : a(first), b(second) {}
     Line(Real A, Real B, Real C) // Ax + By = C
     {
         // 係数の一律な拡大・縮小で直線を変えないため、ゼロは厳密に判定する。
@@ -91,12 +91,12 @@ struct Line {
 };
 struct Segment : Line {
     Segment() = default;
-    Segment(Point a, Point b) : Line(a, b) {}
+    Segment(Point first, Point second) : Line(first, second) {}
 };
 //aを始点としてbに向けて伸びる半直線
 struct Ray : Line {
     Ray() = default;
-    Ray(Point a, Point b) : Line(a, b) {}
+    Ray(Point origin, Point through) : Line(origin, through) {}
 };
 bool parallel(const Line &a, const Line &b) {
     return geometry_detail::difference_cross(a.a, a.b, b.a, b.b) == 0;

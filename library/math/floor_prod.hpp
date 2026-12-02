@@ -16,19 +16,20 @@ struct floor_prod {
         }
         return res;
     }
-    S solve(ull n, ull m, ull a, u128 b, S x, S y) const {
+    S solve(ull n, ull m, ull a, u128 b, S horizontal, S vertical) const {
         assert(m > 0);
-        x = op(x, pow_monoid(y, a / m));
+        horizontal = op(horizontal, pow_monoid(vertical, a / m));
         a %= m;
-        S prefix = pow_monoid(y, b / m);
+        S prefix = pow_monoid(vertical, b / m);
         b %= m;
         u128 y_max = u128(a) * n + b;
         if (y_max < m) {
-            return op(prefix, pow_monoid(x, n));
+            return op(prefix, pow_monoid(horizontal, n));
         }
         ull q = ull(y_max / m);
         ull r = ull(y_max % m);
-        return op(op(op(prefix,solve(q - 1,a,m,u128(m) + a - b - 1,y,x)),y),pow_monoid(x, r / a));
+        return op(op(op(prefix, solve(q - 1, a, m, u128(m) + a - b - 1, vertical, horizontal)), vertical),
+                  pow_monoid(horizontal, r / a));
     }
 
     S operator()(ull n, ull m, ull a, ull b) const {

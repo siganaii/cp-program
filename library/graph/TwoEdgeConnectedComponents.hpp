@@ -27,7 +27,7 @@ struct TwoEdgeConnectedComponents {
             tree[v].emplace_back(u);
         }
     };
-    int operator[](const int &k) const{return comp[k];}
+    int operator[](const int &vertex) const{return comp[vertex];}
     void dfs(int i,int p) {
         vector<pair<int,int>> st{{i, p}};
         while(!st.empty()) {

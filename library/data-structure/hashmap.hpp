@@ -7,12 +7,14 @@ template <typename Key, typename Data>
 struct HashMapBase;
 
 template <typename Key, typename Data>
-struct itrB
-    : iterator<bidirectional_iterator_tag, Data, ptrdiff_t, Data*, Data&> {
-  using base =
-      iterator<bidirectional_iterator_tag, Data, ptrdiff_t, Data*, Data&>;
-  using ptr = typename base::pointer;
-  using ref = typename base::reference;
+struct itrB {
+  using iterator_category = bidirectional_iterator_tag;
+  using value_type = Data;
+  using difference_type = ptrdiff_t;
+  using pointer = Data*;
+  using reference = Data&;
+  using ptr = pointer;
+  using ref = reference;
 
   u32 i;
   HashMapBase<Key, Data>* p;
@@ -24,10 +26,7 @@ struct itrB
   friend void swap(itrB& l, itrB& r) { swap(l.i, r.i), swap(l.p, r.p); }
   friend bool operator==(const itrB& l, const itrB& r) { return l.i == r.i; }
   friend bool operator!=(const itrB& l, const itrB& r) { return l.i != r.i; }
-  const ref operator*() const {
-    return const_cast<const HashMapBase<Key, Data>*>(p)->data[i];
-  }
-  ref operator*() { return p->data[i]; }
+  ref operator*() const { return p->data[i]; }
   ptr operator->() const { return &(p->data[i]); }
 
   itrB& operator++() {

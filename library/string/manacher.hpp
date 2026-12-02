@@ -28,8 +28,8 @@ vector<int> manacher(T s,bool calc_even = true) {
     }
 
     if(calc_even) {
-        for(int i = 0; i < n; i++) {
-            if(((i ^ rad[i]) & 1) == 0) rad[i]--;
+        for(int center = 0; center < n; center++) {
+            if(((center ^ rad[center]) & 1) == 0) rad[center]--;
         }
     } else {
         for(auto &&x: rad) x = 2 * x - 1;

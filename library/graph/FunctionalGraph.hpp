@@ -8,7 +8,7 @@ struct FunctionalGraph {
     vector<vector<int>> G;
     HLD<vector<vector<int>>> hld;
     FunctionalGraph() {}
-    FunctionalGraph(int N) : N(N), M(0), TO(N, -1), root(N, -1) {}
+    FunctionalGraph(int vertices) : N(vertices), M(0), TO(vertices, -1), root(vertices, -1) {}
     void add_edge(int from,int to) {
         assert(0 <= from && from < N);
         assert(TO[from] == -1);

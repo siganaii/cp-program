@@ -39,7 +39,7 @@ struct EulerianTrail {
                 }
             }
             else {
-                for(int i = 0;i < g.size();i++) {
+                for(int i = 0;i < static_cast<int>(g.size());i++) {
                     if(deg[i] & 1) {
                         start = i;
                         break;
@@ -85,7 +85,7 @@ struct EulerianTrail {
         reverse(ord_edge.begin(),ord_edge.end());
         reverse(ord_vertex.begin(),ord_vertex.end());
         for(auto &x : D) if(x < 0) {return {{},{}};}
-        if(ord_edge.size() != M) {
+        if(ord_edge.size() != static_cast<size_t>(M)) {
             return {{},{}};
         }
         return {move(ord_vertex), move(ord_edge)};

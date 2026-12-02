@@ -21,8 +21,8 @@ i128 sum2_i128(i128 n) {
     return a * b * c;
 }
 // 0 <= n, 1 <= m, 0 <= a, 0 <= b を想定
-FloorSum2 floor_sum2(long long n, long long m, long long a, long long b) {
-    auto dfs = [&](auto&& dfs, long long n, long long m, long long a, i128 b) -> FloorSum2 {
+FloorSum2 floor_sum2(long long count, long long modulus, long long slope, long long intercept) {
+    auto dfs = [&](auto&& self, long long n, long long m, long long a, i128 b) -> FloorSum2 {
         if (n == 0) return {0, 0, 0};
         i128 N = n;
         i128 S1 = sum1_i128(N); 
@@ -33,7 +33,7 @@ FloorSum2 floor_sum2(long long n, long long m, long long a, long long b) {
         if (qa != 0 || qb != 0) {
             // iの一次項がない場合、二乗和は使わない。
             i128 S2 = qa == 0 ? 0 : sum2_i128(N);
-            auto g = dfs(dfs, n, m, ra, rb);
+            auto g = self(self, n, m, ra, rb);
             i128 A = qa;
             i128 B = qb;
             FloorSum2 res;
@@ -56,7 +56,7 @@ FloorSum2 floor_sum2(long long n, long long m, long long a, long long b) {
             return {0, 0, 0};
         }
         i128 nb = m - b + a - 1;
-        auto g = dfs(dfs, k, a, m, nb);
+        auto g = self(self, k, a, m, nb);
         i128 K = k;
         FloorSum2 res;
         res.sum_floor = N * K - g.sum_floor;
@@ -69,7 +69,7 @@ FloorSum2 floor_sum2(long long n, long long m, long long a, long long b) {
         return res;
     };
 
-    return dfs(dfs, n, m, a, b);
+    return dfs(dfs, count, modulus, slope, intercept);
 }
 
 

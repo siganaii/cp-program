@@ -75,17 +75,17 @@ public:
         bfs_order.clear();
         bfs_order.reserve(n - 1);
         cnt[0] = terminal_count(0);
-        for_each_child(0, [&](uint32_t, int child) {
-            bfs_order.push_back(child);
+        for_each_child(0, [&](uint32_t, int child_state) {
+            bfs_order.push_back(child_state);
         });
 
         for (size_t i = 0; i < bfs_order.size(); ++i) {
             int state = bfs_order[i];
             int failure = suffix_link[state];
             cnt[state] = terminal_count(state) + cnt[failure];
-            for_each_child(state, [&](uint32_t bit, int child) {
-                suffix_link[child] = transition(failure, bit);
-                bfs_order.push_back(child);
+            for_each_child(state, [&](uint32_t bit, int child_state) {
+                suffix_link[child_state] = transition(failure, bit);
+                bfs_order.push_back(child_state);
             });
         }
         built = true;

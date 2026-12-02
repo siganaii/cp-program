@@ -7,7 +7,7 @@ struct SequenceRBST {
         int cnt;
 
         Node() : l(0), r(0), key(), cnt(0) {}
-        Node(const T& key) : l(0), r(0), key(key), cnt(1) {}
+        Node(const T& value) : l(0), r(0), key(value), cnt(1) {}
     };
     vector<Node> tr;
     vector<int> stock;

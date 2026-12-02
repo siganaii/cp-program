@@ -7,7 +7,7 @@ struct Count_Euler_Circuit {
     vector<int> outdeg,indeg;
     vector<vector<int>> G;
     Count_Euler_Circuit() = default;
-    Count_Euler_Circuit(int _n) : n(_n), G(n,vector<int>(n)), outdeg(n), indeg(n) {assert(n > 0);}
+    Count_Euler_Circuit(int _n) : n(_n), outdeg(n), indeg(n), G(n,vector<int>(n)) {assert(n > 0);}
     void add(int i, int j, const int& x) {
         G[i][j] += x;
         outdeg[i] += x;

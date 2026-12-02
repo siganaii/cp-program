@@ -33,8 +33,8 @@ vector<mint> determinant_of_first_degree_poly_mat(Matrix<mint> M0,Matrix<mint> M
             M0[pivot].swap(M0[p]);
             detAdetBinv *= -1;
         }
-        mint v = M1[p][p], vinv = v.inverse();
-        detAdetBinv *= v;
+        mint pivot_value = M1[p][p], vinv = pivot_value.inverse();
+        detAdetBinv *= pivot_value;
         for (int col = 0; col < N; ++col) {
             M0[p][col] *= vinv;
             M1[p][col] *= vinv;

@@ -31,18 +31,18 @@ template <typename T>
 vector<int> multiply(const vector<T> &s, const vector<T> &t, int mod) {
     if (s.empty() || t.empty()) return {};
     // 指定されたmodで先に正規化し、負数や大きな係数もCRTで正しく復元する。
-    vector<int> a(s.size()), b(t.size());
+    vector<int> normalized_s(s.size()), normalized_t(t.size());
     for (int i = 0; i < (int)s.size(); ++i) {
-        a[i] = s[i] % mod;
-        if (a[i] < 0) a[i] += mod;
+        normalized_s[i] = s[i] % mod;
+        if (normalized_s[i] < 0) normalized_s[i] += mod;
     }
     for (int i = 0; i < (int)t.size(); ++i) {
-        b[i] = t[i] % mod;
-        if (b[i] < 0) b[i] += mod;
+        normalized_t[i] = t[i] % mod;
+        if (normalized_t[i] < 0) normalized_t[i] += mod;
     }
-    auto d0 = mul<int, mint0>(a, b);
-    auto d1 = mul<int, mint1>(a, b);
-    auto d2 = mul<int, mint2>(a, b);
+    auto d0 = mul<int, mint0>(normalized_s, normalized_t);
+    auto d1 = mul<int, mint1>(normalized_s, normalized_t);
+    auto d2 = mul<int, mint2>(normalized_s, normalized_t);
     int n = d0.size();
     vector<int> ret(n);
     const int W1 = w1 % mod;
