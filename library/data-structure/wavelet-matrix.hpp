@@ -1,5 +1,7 @@
 #pragma once
 #include <immintrin.h>
+#include <numeric>
+#include <type_traits>
 struct bit_vector {
   using u32 = uint32_t;
   using u64 = uint64_t;
@@ -21,13 +23,15 @@ struct bit_vector {
     count.resize(block.size(), 0);
   }
 
-  __attribute__((target("popcnt"))) void build() {
+  __attribute__((target("bmi2,popcnt"))) void build() {
     for (u32 i = 1; i < block.size(); ++i)
       count[i] = count[i - 1] + _mm_popcnt_u64(block[i - 1]);
     zeros = rank0(n);
   }
 
-  inline u32 rank0(u32 i) const { return i - rank1(i); }
+  __attribute__((target("bmi2,popcnt"))) inline u32 rank0(u32 i) const {
+    return i - rank1(i);
+  }
 
   __attribute__((target("bmi2,popcnt"))) inline u32 rank1(u32 i) const {
     return count[i / w] + _mm_popcnt_u64(_bzhi_u64(block[i / w], i % w));
@@ -52,7 +56,7 @@ struct WaveletMatrix {
 
   __attribute__((optimize("O3"))) void build() {
     max_value = a.empty() ? T(0) : *max_element(begin(a), end(a));
-    lg = a.empty() ? 0 : __lg(max<T>(max_value, 1)) + 1;
+    lg = a.empty() ? 0 : max(1, bit_width(max_value));
 
     if constexpr (EnableSum) {
       orig_pref.assign(n + 1, 0);
@@ -60,17 +64,34 @@ struct WaveletMatrix {
       pref.assign(lg, vector<T>(n + 1, 0));
     }
 
+    vector<T> cur = a, nxt(n), ones(n);
+    if constexpr (!EnableSum) {
+      keys.clear();
+      // 段数が十分に減る場合に座標圧縮のソートを行う。
+      if (lg > bit_width(n - 1) + 4) compress(cur);
+    }
     bv.assign(lg, n);
-    vector<T> cur = a, nxt(n);
 
     for (int h = lg - 1; h >= 0; --h) {
-      for (int i = 0; i < n; ++i)
-        if ((cur[i] >> h) & 1) bv[h].set(i);
-
-      bv[h].build();
-
-      array<decltype(begin(nxt)), 2> it{begin(nxt), begin(nxt) + bv[h].zeros};
-      for (int i = 0; i < n; ++i) *it[bv[h].get(i)]++ = cur[i];
+      auto& level = bv[h];
+      u32 zero_count = 0, one_count = 0;
+      for (u32 i = 0; i < u32(n); i += bit_vector::w) {
+        u64 bits = 0;
+        u32 end = min(i + bit_vector::w, u32(n));
+        for (u32 j = i; j < end; ++j) {
+          T value = cur[j];
+          u32 bit = (value >> h) & 1;
+          bits |= u64(bit) << (j - i);
+          // 次の書き込み位置は、採用した側だけ進める。
+          nxt[zero_count] = value;
+          ones[one_count] = value;
+          zero_count += 1 - bit;
+          one_count += bit;
+        }
+        level.block[i / bit_vector::w] = bits;
+      }
+      copy_n(ones.begin(), one_count, nxt.begin() + zero_count);
+      level.build();
 
       if constexpr (EnableSum) {
         for (int i = 0; i < n; ++i) pref[h][i + 1] = pref[h][i] + nxt[i];
@@ -94,30 +115,21 @@ struct WaveletMatrix {
     return {l + zeros - l0, r + zeros - r0};
   }
 
-  T access(u32 k) const {
+  __attribute__((target("bmi2,popcnt"))) T access(u32 k) const {
     T ret = 0;
     for (int h = lg - 1; h >= 0; --h) {
       u32 f = bv[h].get(k);
       ret |= f ? T(1) << h : 0;
       k = f ? bv[h].rank1(k) + bv[h].zeros : bv[h].rank0(k);
     }
-    return ret;
+    return decode(ret);
   }
 
   T kth_smallest(u32 l, u32 r, u32 k) const {
-    T res = 0;
-    for (int h = lg - 1; h >= 0; --h) {
-      u32 l0 = bv[h].rank0(l), r0 = bv[h].rank0(r);
-      if (k < r0 - l0) {
-        l = l0, r = r0;
-      } else {
-        k -= r0 - l0;
-        res |= T(1) << h;
-        l += bv[h].zeros - l0;
-        r += bv[h].zeros - r0;
-      }
-    }
-    return res;
+    if (max_value == 0) return 0;
+    // 小さい配列では条件分岐の方が軽い。
+    T code = u32(n) <= 2 * bit_vector::w ? kth_code<false>(l, r, k) : kth_code<true>(l, r, k);
+    return decode(code);
   }
 
   T kth_largest(int l, int r, int k) const {
@@ -127,52 +139,31 @@ struct WaveletMatrix {
   int range_freq(int l, int r, T upper) const {
     if (l >= r || upper <= 0) return 0;
     if (upper > max_value) return r - l;
-
-    int ret = 0;
-    for (int h = lg - 1; h >= 0; --h) {
-      bool f = (upper >> h) & 1;
-      u32 l0 = bv[h].rank0(l), r0 = bv[h].rank0(r);
-      if (f) {
-        ret += r0 - l0;
-        l += bv[h].zeros - l0;
-        r += bv[h].zeros - r0;
-      } else {
-        l = l0, r = r0;
-      }
+    if (!EnableSum && !keys.empty()) {
+      upper = lower_bound(keys.begin(), keys.end(), upper) - keys.begin();
+      if (upper == 0) return 0;
     }
-    return ret;
+
+    return range_less<false>(l, r, upper);
   }
 
   int range_freq(int l, int r, T lower, T upper) const {
     return range_freq(l, r, upper) - range_freq(l, r, lower);
   }
 
-  T range_sum(int l, int r, T upper) const {
+  __attribute__((target("bmi2,popcnt"))) T range_sum(int l, int r, T upper) const {
     static_assert(EnableSum, "range_sum requires WaveletMatrix<T, true>");
     if (l >= r || upper <= 0) return 0;
     if (upper > max_value) return orig_pref[r] - orig_pref[l];
 
-    T ret = 0;
-    for (int h = lg - 1; h >= 0; --h) {
-      bool f = (upper >> h) & 1;
-      u32 l0 = bv[h].rank0(l), r0 = bv[h].rank0(r);
-      if (f) {
-        ret += pref[h][r0] - pref[h][l0];
-        l += bv[h].zeros - l0;
-        r += bv[h].zeros - r0;
-      } else {
-        l = l0, r = r0;
-      }
-    }
-    return ret;
+    return range_less<true>(l, r, upper);
   }
 
   T range_sum(int l, int r, T lower, T upper) const {
-    static_assert(EnableSum, "range_sum requires WaveletMatrix<T, true>");
     return range_sum(l, r, upper) - range_sum(l, r, lower);
   }
 
-  T topk_sum(int l, int r, int k) const {
+  __attribute__((target("bmi2,popcnt"))) T topk_sum(int l, int r, int k) const {
     static_assert(EnableSum, "topk_sum requires WaveletMatrix<T, true>");
     if (k <= 0 || l >= r) return T(0);
     if (k >= r - l) return orig_pref[r] - orig_pref[l];
@@ -204,5 +195,74 @@ struct WaveletMatrix {
   T next_value(int l, int r, T lower) const {
     int cnt = range_freq(l, r, lower);
     return cnt == r - l ? T(-1) : kth_smallest(l, r, cnt);
+  }
+
+private:
+  vector<T> keys;
+
+  template <typename Int>
+  static int bit_width(Int value) {
+    int width = 0;
+    for (; value > 0; value >>= 1) ++width;
+    return width;
+  }
+
+  void compress(vector<T>& cur) {
+    vector<u32> order(n);
+    iota(order.begin(), order.end(), 0u);
+    sort(order.begin(), order.end(), [&](u32 i, u32 j) { return a[i] < a[j]; });
+    for (u32 i : order) {
+      if (keys.empty() || keys.back() != a[i]) keys.push_back(a[i]);
+      cur[i] = keys.size() - 1;
+    }
+    lg = bit_width(keys.size() - 1);
+  }
+
+  T decode(T code) const {
+    return EnableSum || keys.empty() ? code : keys[code];
+  }
+
+  template <bool Sum>
+  __attribute__((target("bmi2,popcnt"))) auto range_less(int l, int r, T upper) const {
+    conditional_t<Sum, T, int> ret = 0;
+    for (int h = lg - 1; h >= 0; --h) {
+      const auto& level = bv[h];
+      bool f = (upper >> h) & 1;
+      u32 l0 = level.rank0(l), r0 = level.rank0(r);
+      if (f) {
+        if constexpr (Sum) ret += pref[h][r0] - pref[h][l0];
+        else ret += r0 - l0;
+        l += level.zeros - l0;
+        r += level.zeros - r0;
+      } else {
+        l = l0, r = r0;
+      }
+    }
+    return ret;
+  }
+
+  template <bool Branchless>
+  __attribute__((target("bmi2,popcnt"))) T kth_code(u32 l, u32 r, u32 k) const {
+    T res = 0;
+    for (int h = lg - 1; h >= 0; --h) {
+      const auto& level = bv[h];
+      u32 l0 = level.rank0(l), r0 = level.rank0(r);
+      u32 zeros = r0 - l0;
+      u32 l1 = l + level.zeros - l0, r1 = r + level.zeros - r0;
+      bool take_one = k >= zeros;
+      if constexpr (Branchless) {
+        // 全ビットが 0 または 1 のマスクで、次の区間と順位を選ぶ。
+        u32 mask = 0u - u32(take_one);
+        l = l0 + ((l1 - l0) & mask);
+        r = r0 + ((r1 - r0) & mask);
+        k -= zeros & mask;
+      } else {
+        l = take_one ? l1 : l0;
+        r = take_one ? r1 : r0;
+        if (take_one) k -= zeros;
+      }
+      res |= T(take_one) << h;
+    }
+    return res;
   }
 };
