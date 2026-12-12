@@ -1,4 +1,7 @@
 #pragma once
+#include "library/inner/inner-decimal.hpp"
+
+struct MultiPrecisionInteger;
 
 namespace fastio {
 namespace detail {
@@ -24,16 +27,26 @@ struct InputBuffer {
     }
 
     int skip_space() {
-        int c = peek();
-        while (c != EOF && c <= ' ') {
-            ++pos;
-            c = peek();
-        }
+        int c;
+        while ((c = peek()) != EOF && c <= ' ') ++pos;
         return c;
     }
 
     void skip_token() {
         while (peek() > ' ') ++pos;
+    }
+
+    // 現在のバッファ内で区切りまで進める。返した範囲は次の補充まで有効。
+    string_view token_part() {
+        size_t begin = pos;
+        while (end - pos >= 8) {
+            uint64_t x = inner::load_eight(data + pos);
+            // 0x21 未満のバイトがあれば、残りを1文字ずつ確認する。
+            if ((x - 0x2121212121212121ULL) & ~x & 0x8080808080808080ULL) break;
+            pos += 8;
+        }
+        while (pos < end && static_cast<unsigned char>(data[pos]) > ' ') ++pos;
+        return string_view(data + begin, pos - begin);
     }
 };
 
@@ -59,86 +72,10 @@ template <typename T>
 using magnitude_type = conditional_t<(sizeof(T) > sizeof(unsigned long long)),
                                      __uint128_t, unsigned long long>;
 
-template <typename T>
-void assign_integer(T& value, magnitude_type<T> magnitude, bool negative) {
-    using Limits = numeric_limits<T>;
-    using U = magnitude_type<T>;
-    if constexpr (Limits::is_signed) {
-        if (negative) {
-            value = magnitude == static_cast<U>(Limits::max()) + 1
-                ? Limits::min() : -static_cast<T>(magnitude);
-            return;
-        }
-    }
-    value = static_cast<T>(magnitude);
-}
-
-inline uint64_t load_eight(const char* p) {
-    uint64_t digits;
-    memcpy(&digits, p, sizeof(digits));
-#if defined(__BYTE_ORDER__) && defined(__ORDER_BIG_ENDIAN__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
-    digits = __builtin_bswap64(digits);
-#endif
-    return digits;
-}
-
-inline bool eight_digits(uint64_t digits) {
-    // 8 バイトそれぞれが ASCII の '0' から '9' に入るか判定する。
-    // '9' に 0x46 を足すと 0x7f になり、'0' は 0x30。
-    return (((digits + 0x4646464646464646ULL) | (digits - 0x3030303030303030ULL))
-            & 0x8080808080808080ULL) == 0;
-}
-
-inline uint32_t parse_eight(uint64_t digits) {
-    // 2 桁ずつ a, b, c, d にまとめ、偶数番目と奇数番目を並行に計算する。
-    digits ^= 0x3030303030303030ULL;
-    digits = (digits * 10 + (digits >> 8)) & 0x00ff00ff00ff00ffULL;
-    // 上位 32 ビットに a * 10^6 + c * 10^2 と b * 10^4 + d を作る。
-    constexpr uint64_t mask = 0x000000ff000000ffULL;
-    uint64_t even = (digits & mask) * ((1000000ULL << 32) + 100);
-    uint64_t odd = ((digits >> 16) & mask) * ((10000ULL << 32) + 1);
-    return static_cast<uint32_t>((even + odd) >> 32);
-}
-
-// 符号、19 桁、区切りが現在のバッファに収まるときにまとめて読む。
-// それ以外は、値と読み取り位置を保持したまま通常の読み取りへ進む。
-template <typename T>
-bool read_buffered_integer(T& value) {
-    const char* p = input.data + input.pos;
-    bool negative = *p == '-';
-    if (negative && !numeric_limits<T>::is_signed) return false;
-    p += negative || *p == '+';
-    if (!is_digit(*p)) return false;
-
-    const char* last = p + 19;
-    uint64_t magnitude = 0;
-    uint64_t digits = load_eight(p);
-    if (eight_digits(digits)) {
-        magnitude = parse_eight(digits);
-        p += 8;
-        digits = load_eight(p);
-        if (eight_digits(digits)) {
-            magnitude = magnitude * 100000000 + parse_eight(digits);
-            p += 8;
-        }
-    }
-    while (p != last && is_digit(*p)) {
-        magnitude = magnitude * 10 + (*p++ - '0');
-    }
-    if (static_cast<unsigned char>(*p) > ' ') return false;
-    if (magnitude > static_cast<uint64_t>(numeric_limits<T>::max()) + negative) return false;
-    input.pos = p - input.data + 1;
-    assign_integer(value, magnitude, negative);
-    return true;
-}
-
 template <typename T, enable_if_t<numeric_limits<T>::is_integer, int> = 0>
 bool read(T& value) {
-    if constexpr (sizeof(T) <= sizeof(uint64_t)) {
-        if (input.end - input.pos >= 21 && read_buffered_integer(value)) return true;
-    }
-    using Limits = numeric_limits<T>;
     using U = magnitude_type<T>;
+    using Limits = numeric_limits<T>;
     int c = input.skip_space();
     bool negative = c == '-';
     if (negative || c == '+') {
@@ -150,27 +87,38 @@ bool read(T& value) {
         return false;
     }
 
-    U limit = static_cast<U>(Limits::max()) + negative;
-    U before_last = limit / 10;
-    unsigned last_digit = limit % 10;
     U magnitude = 0;
-    do {
-        unsigned digit = c - '0';
-        if (magnitude > before_last || (magnitude == before_last && digit > last_digit)) {
-            input.skip_token();
-            return false;
+    constexpr int digits = numeric_limits<U>::digits10;
+    // 64 bit は19桁、128 bit は38桁までオーバーフローしない。
+    if (input.end - input.pos > digits) {
+        const char* p = input.data + input.pos;
+        const char* last = p + digits;
+        for (int i = 0; i < digits / 8; ++i) {
+            uint64_t block = inner::load_eight(p);
+            if (!inner::eight_digits(block)) break;
+            magnitude = magnitude * 100000000 + inner::parse_eight(block);
+            p += 8;
         }
+        while (p < last && is_digit(*p)) magnitude = magnitude * 10 + (*p++ - '0');
+        input.pos = p - input.data;
+        c = static_cast<unsigned char>(*p);
+    }
+
+    // 端数の桁とバッファ境界では範囲を確認しながら続きから読む。
+    U limit = static_cast<U>(Limits::max()) + negative;
+    while (is_digit(c)) {
+        unsigned digit = c - '0';
+        if (magnitude > limit / 10 || (magnitude == limit / 10 && digit > limit % 10)) break;
         magnitude = magnitude * 10 + digit;
         ++input.pos;
         c = input.peek();
-    } while (is_digit(c));
-    if (c > ' ') {
+    }
+    if (c > ' ' || magnitude > limit) {
         input.skip_token();
         return false;
     }
-
     if (c != EOF) ++input.pos;
-    assign_integer(value, magnitude, negative);
+    value = static_cast<T>(negative ? U(0) - magnitude : magnitude);
     return true;
 }
 
@@ -181,17 +129,26 @@ inline bool read(char& value) {
     return true;
 }
 
+inline void read_token_tail(string& token) {
+    while (input.peek() > ' ') token.append(input.token_part());
+}
+
 inline bool read(string& value) {
     if (input.skip_space() == EOF) return false;
-    value.clear();
-    do {
-        size_t begin = input.pos;
-        while (input.pos < input.end && static_cast<unsigned char>(input.data[input.pos]) > ' ') {
-            ++input.pos;
-        }
-        value.append(input.data + begin, input.pos - begin);
-    } while (input.peek() > ' ');
+    value.assign(input.token_part());
+    read_token_tail(value);
     return true;
+}
+
+template <typename T, enable_if_t<is_same_v<T, MultiPrecisionInteger>, int> = 0>
+bool read(T& value) {
+    if (input.skip_space() == EOF) return false;
+    string_view part = input.token_part();
+    if (input.pos < input.end) return value.assign(part);
+    // バッファをまたぐときだけ文字列に退避する。
+    string token(part);
+    read_token_tail(token);
+    return value.assign(token);
 }
 
 template <typename T, enable_if_t<is_floating_point_v<T>, int> = 0>
@@ -225,40 +182,15 @@ inline void write(string_view value) {
     output.size += value.size();
 }
 
-struct DecimalTable {
-    char digits[40000]{};
-
-    constexpr DecimalTable() {
-        for (int i = 0; i < 10000; ++i) {
-            int value = i;
-            for (int j = 3; j >= 0; --j) {
-                digits[i * 4 + j] = '0' + value % 10;
-                value /= 10;
-            }
-        }
-    }
-};
-
-inline constexpr DecimalTable decimal;
-
-inline char* write_four(char* p, uint32_t value) {
-    memcpy(p, decimal.digits + value * 4, 4);
-    return p + 4;
-}
-
-inline char* write_eight(char* p, uint32_t value) {
-    return write_four(write_four(p, value / 10000), value % 10000);
-}
-
 inline char* write_leading_four(char* p, uint32_t value) {
     int length = 1 + (value >= 10) + (value >= 100) + (value >= 1000);
-    memcpy(p, decimal.digits + value * 4 + 4 - length, 4);
+    memcpy(p, inner::decimal.digits + value * 4 + 4 - length, 4);
     return p + length;
 }
 
 inline char* write_leading(char* p, uint32_t value) {
     if (value < 10000) return write_leading_four(p, value);
-    return write_four(write_leading_four(p, value / 10000), value % 10000);
+    return inner::write_four(write_leading_four(p, value / 10000), value % 10000);
 }
 
 inline char* write_uint64(char* p, uint64_t value) {
@@ -266,11 +198,48 @@ inline char* write_uint64(char* p, uint64_t value) {
     uint64_t high = value / 100000000;
     if (high >= 100000000) {
         p = write_leading(p, high / 100000000);
-        p = write_eight(p, high % 100000000);
+        p = inner::write_eight(p, high % 100000000);
     } else {
         p = write_leading(p, high);
     }
-    return write_eight(p, value % 100000000);
+    return inner::write_eight(p, value % 100000000);
+}
+
+inline char* write_sixteen(char* p, uint64_t value) {
+    return inner::write_eight(inner::write_eight(p, value / 100000000), value % 100000000);
+}
+
+// 64 bit ずつに分けて乗算し、256 bit の積の上位128 bit を返す。
+inline __uint128_t multiply_high(__uint128_t x, __uint128_t y) {
+    using U = __uint128_t;
+    uint64_t xh = x >> 64, xl = uint64_t(x);
+    uint64_t yh = y >> 64, yl = uint64_t(y);
+    U mid = U(xh) * yl + ((U(xl) * yl) >> 64);
+    return U(xh) * yh + (mid >> 64) + ((U(xl) * yh + uint64_t(mid)) >> 64);
+}
+
+inline char* write_uint128(char* p, __uint128_t value) {
+    constexpr uint64_t base = 10000000000000000ULL;
+    if (value <= numeric_limits<uint64_t>::max()) return write_uint64(p, value);
+
+    // floor(2^128 / base) との積の上位128 bit は、正しい商かそれより1小さい値。
+    // 仮の余りは 2*base 未満なので、64 bit で高々1回補正すればよい。
+    constexpr __uint128_t inv = numeric_limits<__uint128_t>::max() / base;
+    __uint128_t high = multiply_high(value, inv);
+    uint64_t low = uint64_t(value - high * base);
+    if (low >= base) {
+        ++high;
+        low -= base;
+    }
+    if (high <= numeric_limits<uint64_t>::max()) {
+        p = write_uint64(p, high);
+    } else {
+        // high は最大75 bit。base の因子 2^16 で先に割ると64 bit 除算で済む。
+        uint64_t top = uint64_t(high >> 16) / (base >> 16);
+        p = write_leading(p, top);
+        p = write_sixteen(p, uint64_t(high - __uint128_t(top) * base));
+    }
+    return write_sixteen(p, low);
 }
 
 template <bool Newline = false, typename T>
@@ -278,34 +247,37 @@ void write_integer(T value) {
     using U = magnitude_type<T>;
     U magnitude = static_cast<U>(value);
     bool negative = false;
-    if constexpr (numeric_limits<T>::is_signed) {
-        negative = value < 0;
-        if (negative) magnitude = U(0) - magnitude;
-    }
-    if constexpr (sizeof(T) <= sizeof(uint64_t)) {
-        // 先頭ブロックの固定長ストアのために 3 バイト余分に確保する。
-        if (buffer_size - output.size < numeric_limits<T>::digits10 + 6 + Newline) output.drain();
-        char* p = output.data + output.size;
-        if (negative) *p++ = '-';
-        p = write_uint64(p, magnitude);
-        if constexpr (Newline) *p++ = '\n';
-        output.size = p - output.data;
-    } else {
-        char digits[numeric_limits<T>::digits10 + 3];
-        char* end = digits + sizeof(digits);
-        char* begin = end;
-        do {
-            *--begin = '0' + magnitude % 10;
-            magnitude /= 10;
-        } while (magnitude != 0);
-        if (negative) *--begin = '-';
-        write(string_view(begin, end - begin));
-        if constexpr (Newline) write('\n');
-    }
+    if constexpr (numeric_limits<T>::is_signed) negative = value < 0;
+    if (negative) magnitude = U(0) - magnitude;
+    // 先頭ブロックの固定長ストアのために 3 バイト余分に確保する。
+    if (buffer_size - output.size < numeric_limits<T>::digits10 + 6 + Newline) output.drain();
+    char* p = output.data + output.size;
+    if (negative) *p++ = '-';
+    if constexpr (sizeof(T) <= sizeof(uint64_t)) p = write_uint64(p, magnitude);
+    else p = write_uint128(p, magnitude);
+    if constexpr (Newline) *p++ = '\n';
+    output.size = p - output.data;
 }
 
 template <typename T, enable_if_t<numeric_limits<T>::is_integer, int> = 0>
 void write(T value) { write_integer(value); }
+
+template <typename T, enable_if_t<is_same_v<T, MultiPrecisionInteger>, int> = 0>
+void write(const T& value) {
+    static_assert(T::logD == 9);
+    if (value.is_zero()) return write('0');
+    if (value.neg) write('-');
+    size_t i = value.dat.size();
+    if (value.dat.back() < 100000000) {
+        if (buffer_size - output.size < 8) output.drain();
+        output.size = write_leading(output.data + output.size, value.dat[--i]) - output.data;
+    }
+    while (i > 0) {
+        if (buffer_size - output.size < 9) output.drain();
+        inner::write_nine(output.data + output.size, value.dat[--i]);
+        output.size += 9;
+    }
+}
 
 template <typename T, enable_if_t<is_floating_point_v<T>, int> = 0>
 void write(T value) {
@@ -336,8 +308,7 @@ void wtn(const Ts&... values) {
     wt(values..., '\n');
 }
 
-template <typename T, enable_if_t<is_integral_v<T> && !is_same_v<T, char> &&
-                                 sizeof(decay_t<T>) <= sizeof(uint64_t), int> = 0>
+template <typename T, enable_if_t<numeric_limits<decay_t<T>>::is_integer && !is_same_v<T, char>, int> = 0>
 void wtn(const T& value) { detail::write_integer<true>(value); }
 
 inline void flush() {

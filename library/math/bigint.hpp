@@ -1,6 +1,5 @@
 #pragma once
-#include <limits>
-#include <stdexcept>
+#include "library/inner/inner-decimal.hpp"
 #include "library/inner/inner-type-traits.hpp"
 #include "library/ntt/ArbitraryNTT.hpp"
 
@@ -36,7 +35,8 @@ struct MultiPrecisionInteger {
 
   MultiPrecisionInteger() : neg(false), dat() {}
 
-  MultiPrecisionInteger(bool n, const vector<int>& d) : neg(n), dat(d) {
+  MultiPrecisionInteger(bool n, vector<int> d) : neg(n) {
+    dat.swap(d);
     _shrink();
   }
 
@@ -52,40 +52,57 @@ struct MultiPrecisionInteger {
   }
 
   MultiPrecisionInteger(const string& s) : neg(false) {
-    if (!_parse(s)) throw invalid_argument("invalid bigint");
+    if (!assign(s)) throw invalid_argument("invalid bigint");
   }
 
-  friend M operator+(const M& lhs, const M& rhs) {
-    if (lhs.neg == rhs.neg) return {lhs.neg, _add(lhs.dat, rhs.dat)};
-    if (_leq(lhs.dat, rhs.dat)) {
-      // |l| <= |r|
-      auto c = _sub(rhs.dat, lhs.dat);
-      bool n = _is_zero(c) ? false : rhs.neg;
-      return {n, c};
+  // 不正な文字列では値を変えずに false を返す。成功時は dat の領域を再利用する。
+  bool assign(string_view s) {
+    if (s.empty()) return false;
+    bool negative = s.front() == '-';
+    if (negative || s.front() == '+') s.remove_prefix(1);
+    if (s.empty()) return false;
+
+    size_t i = 0;
+    for (; i + 8 <= s.size(); i += 8) {
+      if (!inner::eight_digits(inner::load_eight(s.data() + i))) return false;
     }
-    auto c = _sub(lhs.dat, rhs.dat);
-    bool n = _is_zero(c) ? false : lhs.neg;
-    return {n, c};
+    for (; i < s.size(); ++i) {
+      if (s[i] < '0' || s[i] > '9') return false;
+    }
+
+    dat.reserve((s.size() + logD - 1) / logD);
+    dat.clear();
+    neg = negative;
+    while (s.size() >= logD) {
+      const char* p = s.data() + s.size() - logD;
+      dat.push_back((p[0] - '0') * 100000000 + inner::parse_eight(inner::load_eight(p + 1)));
+      s.remove_suffix(logD);
+    }
+    if (!s.empty()) {
+      int digit = 0;
+      for (char c : s) digit = digit * 10 + (c - '0');
+      dat.push_back(digit);
+    }
+    _shrink();
+    return true;
   }
-  friend M operator-(const M& lhs, const M& rhs) { return lhs + (-rhs); }
+
+  friend M operator+(const M& lhs, const M& rhs) { return _sum(lhs, rhs, rhs.neg); }
+  friend M operator-(const M& lhs, const M& rhs) { return _sum(lhs, rhs, !rhs.neg); }
 
   friend M operator*(const M& lhs, const M& rhs) {
-    auto c = _mul(lhs.dat, rhs.dat);
-    bool n = _is_zero(c) ? false : (lhs.neg ^ rhs.neg);
-    return {n, c};
+    return {lhs.neg != rhs.neg, _mul(lhs.dat, rhs.dat)};
   }
   friend pair<M, M> divmod(const M& lhs, const M& rhs) {
-    auto dm = _divmod_newton(lhs.dat, rhs.dat);
-    bool dn = _is_zero(dm.first) ? false : lhs.neg != rhs.neg;
-    bool mn = _is_zero(dm.second) ? false : lhs.neg;
-    return {M{dn, dm.first}, M{mn, dm.second}};
+    pair<M, M> result;
+    auto& [q, r] = result;
+    tie(q.dat, r.dat) = _divmod_newton(lhs.dat, rhs.dat);
+    q.neg = !q.is_zero() && lhs.neg != rhs.neg;
+    r.neg = !r.is_zero() && lhs.neg;
+    return result;
   }
-  friend M operator/(const M& lhs, const M& rhs) {
-    return divmod(lhs, rhs).first;
-  }
-  friend M operator%(const M& lhs, const M& rhs) {
-    return divmod(lhs, rhs).second;
-  }
+  friend M operator/(const M& lhs, const M& rhs) { return divmod(lhs, rhs).first; }
+  friend M operator%(const M& lhs, const M& rhs) { return divmod(lhs, rhs).second; }
 
   M& operator+=(const M& rhs) { return (*this) = (*this) + rhs; }
   M& operator-=(const M& rhs) { return (*this) = (*this) - rhs; }
@@ -93,36 +110,20 @@ struct MultiPrecisionInteger {
   M& operator/=(const M& rhs) { return (*this) = (*this) / rhs; }
   M& operator%=(const M& rhs) { return (*this) = (*this) % rhs; }
 
-  M operator-() const {
-    if (is_zero()) return *this;
-    return {!neg, dat};
-  }
+  M operator-() const { return {!neg, dat}; }
   M operator+() const { return *this; }
   friend M abs(const M& m) { return {false, m.dat}; }
-  bool is_zero() const { return _is_zero(dat); }
+  bool is_zero() const { return dat.empty(); }
 
-  friend bool operator==(const M& lhs, const M& rhs) {
-    return lhs.neg == rhs.neg && lhs.dat == rhs.dat;
+  friend bool operator==(const M& a, const M& b) { return a.neg == b.neg && a.dat == b.dat; }
+  friend bool operator!=(const M& a, const M& b) { return !(a == b); }
+  friend bool operator<(const M& a, const M& b) {
+    if (a.neg != b.neg) return a.neg;
+    return a.neg ? _lt(b.dat, a.dat) : _lt(a.dat, b.dat);
   }
-  friend bool operator!=(const M& lhs, const M& rhs) {
-    return lhs.neg != rhs.neg || lhs.dat != rhs.dat;
-  }
-  friend bool operator<(const M& lhs, const M& rhs) {
-    if (lhs == rhs) return false;
-    return _neq_lt(lhs, rhs);
-  }
-  friend bool operator<=(const M& lhs, const M& rhs) {
-    if (lhs == rhs) return true;
-    return _neq_lt(lhs, rhs);
-  }
-  friend bool operator>(const M& lhs, const M& rhs) {
-    if (lhs == rhs) return false;
-    return _neq_lt(rhs, lhs);
-  }
-  friend bool operator>=(const M& lhs, const M& rhs) {
-    if (lhs == rhs) return true;
-    return _neq_lt(rhs, lhs);
-  }
+  friend bool operator>(const M& a, const M& b) { return b < a; }
+  friend bool operator<=(const M& a, const M& b) { return !(b < a); }
+  friend bool operator>=(const M& a, const M& b) { return !(a < b); }
 
   // a * 10^b (1 <= |a| < 10) の形で渡す
   // 相対誤差：10^{-16} ~ 10^{-19} 程度 (処理系依存)
@@ -130,10 +131,7 @@ struct MultiPrecisionInteger {
     if (is_zero()) return {0, 0};
     int l = max<int>(0, _size() - 3);
     int b = logD * l;
-    string prefix{};
-    for (int i = _size() - 1; i >= l; i--) {
-      prefix += _itos(dat[i], i != _size() - 1);
-    }
+    string prefix = _decimal(l, false);
     b += prefix.size() - 1;
     long double a = 0;
     for (auto& c : prefix) a = a * 10.0 + (c - '0');
@@ -144,12 +142,7 @@ struct MultiPrecisionInteger {
   }
   string to_string() const {
     if (is_zero()) return "0";
-    string res;
-    if (neg) res.push_back('-');
-    for (int i = _size() - 1; i >= 0; i--) {
-      res += _itos(dat[i], i != _size() - 1);
-    }
-    return res;
+    return _decimal(0, neg);
   }
   long double to_ld() const {
     auto [a, b] = dfp();
@@ -165,9 +158,7 @@ struct MultiPrecisionInteger {
   friend istream& operator>>(istream& is, M& m) {
     string s;
     if (!(is >> s)) return is;
-    M value;
-    if (value._parse(s)) swap(m, value);
-    else is.setstate(ios::failbit);
+    if (!m.assign(s)) is.setstate(ios::failbit);
     return is;
   }
 
@@ -179,51 +170,19 @@ struct MultiPrecisionInteger {
   static void _test_private_function(const M&, const M&);
 
  private:
-  bool _parse(const string& s) {
-    if (s.empty()) return false;
-    size_t first = s.front() == '-' || s.front() == '+';
-    if (first == s.size()) return false;
-    neg = s.front() == '-';
-    for (size_t end = s.size(); end > first;) {
-      size_t begin = end - min<size_t>(logD, end - first);
-      int digit = 0;
-      for (size_t i = begin; i < end; ++i) {
-        if (s[i] < '0' || s[i] > '9') return false;
-        digit = digit * 10 + (s[i] - '0');
-      }
-      dat.push_back(digit);
-      end = begin;
-    }
-    _shrink();
-    return true;
+  // 減算時は右辺の符号だけ反転し、桁配列のコピーを避ける。
+  static M _sum(const M& lhs, const M& rhs, bool rhs_neg) {
+    if (lhs.neg == rhs_neg) return {lhs.neg, _add(lhs.dat, rhs.dat)};
+    if (_lt(lhs.dat, rhs.dat)) return {rhs_neg, _sub(rhs.dat, lhs.dat)};
+    return {lhs.neg, _sub(lhs.dat, rhs.dat)};
   }
 
-  // size
   int _size() const { return dat.size(); }
-  // a == b
-  static bool _eq(const vector<int>& a, const vector<int>& b) { return a == b; }
-  // a < b
   static bool _lt(const vector<int>& a, const vector<int>& b) {
     if (a.size() != b.size()) return a.size() < b.size();
-    for (int i = a.size() - 1; i >= 0; i--) {
-      if (a[i] != b[i]) return a[i] < b[i];
-    }
-    return false;
+    return lexicographical_compare(a.rbegin(), a.rend(), b.rbegin(), b.rend());
   }
-  // a <= b
-  static bool _leq(const vector<int>& a, const vector<int>& b) {
-    return _eq(a, b) || _lt(a, b);
-  }
-  // a < b (s.t. a != b)
-  static bool _neq_lt(const M& lhs, const M& rhs) {
-    assert(lhs != rhs);
-    if (lhs.neg != rhs.neg) return lhs.neg;
-    bool f = _lt(lhs.dat, rhs.dat);
-    if (f) return !lhs.neg;
-    return lhs.neg;
-  }
-  // a == 0
-  static bool _is_zero(const vector<int>& a) { return a.empty(); }
+  static bool _leq(const vector<int>& a, const vector<int>& b) { return !_lt(b, a); }
   // a == 1
   static bool _is_one(const vector<int>& a) {
     return (int)a.size() == 1 && a[0] == 1;
@@ -237,31 +196,28 @@ struct MultiPrecisionInteger {
     _shrink(dat);
     if (dat.empty()) neg = false;
   }
-  // a + b
-  static vector<int> _add(const vector<int>& a, const vector<int>& b) {
-    vector<int> c(max(a.size(), b.size()) + 1);
-    for (int i = 0; i < (int)a.size(); i++) c[i] += a[i];
-    for (int i = 0; i < (int)b.size(); i++) c[i] += b[i];
-    for (int i = 0; i < (int)c.size() - 1; i++) {
-      if (c[i] >= D) c[i] -= D, c[i + 1]++;
+  // a は b 以上の桁数。繰り上がりを +1、繰り下がりを -1 として扱う。
+  template <bool Subtract>
+  static vector<int> _combine(const vector<int>& a, const vector<int>& b) {
+    vector<int> c(a.size() + (Subtract ? 0 : 1));
+    int carry = 0;
+    for (size_t i = 0; i < a.size(); ++i) {
+      int rhs = i < b.size() ? b[i] : 0;
+      int digit = a[i] + (Subtract ? -rhs : rhs) + carry;
+      carry = Subtract ? -(digit < 0) : (digit >= D);
+      c[i] = digit - carry * D;
     }
+    if constexpr (Subtract) assert(carry == 0);
+    else c.back() = carry;
     _shrink(c);
     return c;
   }
-  // a - b
+  static vector<int> _add(const vector<int>& a, const vector<int>& b) {
+    return a.size() >= b.size() ? _combine<false>(a, b) : _combine<false>(b, a);
+  }
   static vector<int> _sub(const vector<int>& a, const vector<int>& b) {
     assert(_leq(b, a));
-    vector<int> c{a};
-    int borrow = 0;
-    for (int i = 0; i < (int)a.size(); i++) {
-      if (i < (int)b.size()) borrow += b[i];
-      c[i] -= borrow;
-      borrow = 0;
-      if (c[i] < 0) c[i] += D, borrow = 1;
-    }
-    assert(borrow == 0);
-    _shrink(c);
-    return c;
+    return _combine<true>(a, b);
   }
   // a * b (fft)
   static vector<int> _mul_fft(const vector<int>& a, const vector<int>& b) {
@@ -282,7 +238,7 @@ struct MultiPrecisionInteger {
   // a * b (naive)
   static vector<int> _mul_naive(const vector<int>& a, const vector<int>& b) {
     if (a.empty() || b.empty()) return {};
-    vector<long long> prod(a.size() + b.size() - 1 + 1);
+    vector<long long> prod(a.size() + b.size());
     for (int i = 0; i < (int)a.size(); i++) {
       for (int j = 0; j < (int)b.size(); j++) {
         long long p = 1LL * a[i] * b[j];
@@ -303,7 +259,7 @@ struct MultiPrecisionInteger {
   }
   // a * b
   static vector<int> _mul(const vector<int>& a, const vector<int>& b) {
-    if (_is_zero(a) || _is_zero(b)) return {};
+    if (a.empty() || b.empty()) return {};
     if (_is_one(a)) return b;
     if (_is_one(b)) return a;
     if (min<int>(a.size(), b.size()) <= 128) {
@@ -311,29 +267,11 @@ struct MultiPrecisionInteger {
     }
     return _mul_fft(a, b);
   }
-  // 0 <= A < 1e18, 1 <= B < 1e9
-  static pair<vector<int>, vector<int>> _divmod_li(const vector<int>& a,
-                                                   const vector<int>& b) {
-    assert(0 <= (int)a.size() && (int)a.size() <= 2);
-    assert((int)b.size() == 1);
-    long long va = _to_ll(a);
-    int vb = b[0];
-    return {_integer_to_vec(va / vb), _integer_to_vec(va % vb)};
-  }
-  // 0 <= A < 1e18, 1 <= B < 1e18
-  static pair<vector<int>, vector<int>> _divmod_ll(const vector<int>& a,
-                                                   const vector<int>& b) {
-    assert(0 <= (int)a.size() && (int)a.size() <= 2);
-    assert(1 <= (int)b.size() && (int)b.size() <= 2);
-    long long va = _to_ll(a), vb = _to_ll(b);
-    return {_integer_to_vec(va / vb), _integer_to_vec(va % vb)};
-  }
   // 1 <= B < 1e9
   static pair<vector<int>, vector<int>> _divmod_1e9(const vector<int>& a,
                                                     const vector<int>& b) {
     assert((int)b.size() == 1);
     if (b[0] == 1) return {a, {}};
-    if ((int)a.size() <= 2) return _divmod_li(a, b);
     vector<int> quo(a.size());
     long long d = 0;
     int b0 = b[0];
@@ -349,14 +287,13 @@ struct MultiPrecisionInteger {
   // 0 <= A, 1 <= B
   static pair<vector<int>, vector<int>> _divmod_naive(const vector<int>& a,
                                                       const vector<int>& b) {
-    if (_is_zero(b)) {
-      cerr << "Divide by Zero Exception" << endl;
-      exit(1);
-    }
     assert(1 <= (int)b.size());
-    if ((int)b.size() == 1) return _divmod_1e9(a, b);
-    if (max<int>(a.size(), b.size()) <= 2) return _divmod_ll(a, b);
     if (_lt(a, b)) return {{}, a};
+    if (b.size() == 1) return _divmod_1e9(a, b);
+    if (a.size() == 2) {
+      long long x = 1LL * a[1] * D + a[0], y = 1LL * b[1] * D + b[0];
+      return {M(x / y).dat, M(x % y).dat};
+    }
     // B >= 1e9, A >= B
     int norm = D / (b.back() + 1);
     vector<int> x = _mul(a, {norm});
@@ -386,13 +323,9 @@ struct MultiPrecisionInteger {
     }
     _shrink(quo), _shrink(rem);
     auto [q2, r2] = _divmod_1e9(rem, {norm});
-    assert(_is_zero(r2));
+    assert(r2.empty());
     return {quo, q2};
   }
-
-  // 0 <= A, 1 <= B
-  static pair<vector<int>, vector<int>> _divmod_dc(const vector<int>& a,
-                                                   const vector<int>& b);
 
   // 1 / a を 絶対誤差 B^{-deg} で求める
   static vector<int> _calc_inv(const vector<int>& a, int deg) {
@@ -420,12 +353,11 @@ struct MultiPrecisionInteger {
 
   static pair<vector<int>, vector<int>> _divmod_newton(const vector<int>& a,
                                                        const vector<int>& b) {
-    if (_is_zero(b)) {
+    if (b.empty()) {
       cerr << "Divide by Zero Exception" << endl;
       exit(1);
     }
-    if ((int)b.size() <= 64) return _divmod_naive(a, b);
-    if ((int)a.size() - (int)b.size() <= 64) return _divmod_naive(a, b);
+    if (b.size() <= 64 || a.size() <= b.size() + 64) return _divmod_naive(a, b);
     int norm = D / (b.back() + 1);
     vector<int> x = _mul(a, {norm});
     vector<int> y = _mul(b, {norm});
@@ -440,41 +372,20 @@ struct MultiPrecisionInteger {
     while (_leq(y, r)) q = _add(q, {1}), r = _sub(r, y);
     _shrink(q), _shrink(r);
     auto [q2, r2] = _divmod_1e9(r, {norm});
-    assert(_is_zero(r2));
+    assert(r2.empty());
     return {q, q2};
   }
 
-  // int -> string
-  // 先頭かどうかに応じて zero padding するかを決める
-  static string _itos(int x, bool zero_padding) {
-    assert(0 <= x && x < D);
-    string res;
-    for (int i = 0; i < logD; i++) {
-      res.push_back('0' + x % 10), x /= 10;
-    }
-    if (!zero_padding) {
-      while (res.size() && res.back() == '0') res.pop_back();
-      assert(!res.empty());
-    }
-    reverse(begin(res), end(res));
-    return res;
-  }
-
-  // convert ll to vec
-  template <typename I,
-            enable_if_t<inner::is_broadly_integral_v<I>>* = nullptr>
-  static vector<int> _integer_to_vec(I x) {
-    if constexpr (inner::is_broadly_signed_v<I>) {
-      assert(x >= 0);
-    }
-    vector<int> res;
-    while (x) res.push_back(x % D), x /= D;
-    return res;
-  }
-
-  static long long _to_ll(const vector<int>& a) {
-    long long res = 0;
-    for (int i = (int)a.size() - 1; i >= 0; i--) res = res * D + a[i];
+  // 最上位から dat[low] までを10進表記にする。呼び出し側で 0 は処理済み。
+  string _decimal(int low, bool negative) const {
+    char buf[logD + 1];
+    if (negative) buf[0] = '-';
+    auto end = to_chars(buf + negative, buf + sizeof(buf), dat.back()).ptr;
+    size_t head = end - buf;
+    string res(head + (dat.size() - 1 - low) * logD, '0');
+    memcpy(res.data(), buf, head);
+    char* p = res.data() + head;
+    for (int i = _size() - 2; i >= low; --i) p = inner::write_nine(p, dat[i]);
     return res;
   }
 
@@ -492,13 +403,6 @@ struct MultiPrecisionInteger {
       res = res * D - dat[i];
     }
     return neg ? res : -res;
-  }
-
-  static void _dump(const vector<int>& a, string s = "") {
-    if (!s.empty()) cerr << s << " : ";
-    cerr << "{ ";
-    for (int i = 0; i < (int)a.size(); i++) cerr << a[i] << ", ";
-    cerr << "}" << endl;
   }
 };
 
