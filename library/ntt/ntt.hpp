@@ -1,4 +1,6 @@
 #pragma once
+template <uint32_t> struct LazyMontgomeryModInt;
+
 template<typename mint>
 struct NTT{
     static constexpr uint32_t mod = mint::get_mod();
@@ -44,102 +46,133 @@ struct NTT{
     }
     NTT() {setwy(level);}
     // 長さ 2^k（0 <= k <= level）用。ifft4 は逆変換後に 2^k で割らない。
-    void fft4(vector<mint>& a, int k) { transform<false, false>(a, k); }
-    void ifft4(vector<mint>& a, int k) { transform<true, false>(a, k); }
+    void fft4(vector<mint>& a, int k) { transform<false>(a, k); }
+    void ifft4(vector<mint>& a, int k) { transform<true>(a, k); }
 
  private:
     template <class M, class = void>
     struct FactorType { using type = M; };
     template <class M>
     struct FactorType<M, void_t<typename M::FixedMultiplier>> { using type = typename M::FixedMultiplier; };
+    using Fixed = typename FactorType<mint>::type;
 
 #pragma GCC push_options
 #pragma GCC optimize("O3")
-    static void radix2(vector<mint>& a, int half) {
+    template <bool normalize = false>
+    static void radix2(mint* a, int half, Fixed scale = Fixed(1)) {
         for (int i = 0; i < half; ++i) {
             mint x = a[i], y = a[i + half];
-            a[i] = x + y;
-            a[i + half] = x - y;
+            a[i] = normalize ? (x + y) * scale : x + y;
+            a[i + half] = normalize ? (x - y) * scale : x - y;
+        }
+    }
+    template <bool inverse, bool normalize = false, class Factor>
+    static void first4(mint* a, int v, Factor imag, Fixed scale = Fixed(1)) {
+        int d = inverse ? v : 2*v, e = 3*v - d;
+        #pragma GCC ivdep
+        for (int i = 0; i < v; ++i) {
+            mint x = a[i], y = a[i+d], z = a[i+e], t = a[i+3*v];
+            mint p = x + y, q = z + t, r = x - y, u = (z - t) * imag;
+            if constexpr (normalize) p = p * scale, q = q * scale, r = r * scale;
+            a[i] = p + q;
+            a[i+e] = p - q;
+            a[i+d] = r + u;
+            a[i+3*v] = r - u;
         }
     }
     template <bool inverse, bool partial>
-    void transform(vector<mint>& a, int k) {
-        if (a.size() <= 1) return;
-        if (k == 1) return radix2(a, 1);
-        using Factor = conditional_t<partial, typename FactorType<mint>::type, mint>;
+    void stages(mint* a, mint* b, int left, int right, int lo, int hi, mint* tw = nullptr) {
+        using Factor = conditional_t<partial, Fixed, mint>;
         const auto& roots = inverse ? dy : dw;
         const Factor imag(roots[1]);
-        int n = 1 << k;
-        if (!inverse && (k & 1)) radix2(a, n / 2);
-        for (int s = 0; s < k / 2 - partial; ++s) {
-            int shift = 2 * (inverse ? s + partial : k / 2 - 1 - s);
-            int v = 1 << shift, groups = n >> shift;
-            int len = partial ? v / 4 * 4 : v;
-            int d = inverse ? v : 2*v, e = 3*v - d;
-            for (int i = 0; i < v; ++i) {
-                mint x = a[i], y = a[i+d], z = a[i+e], t = a[i+3*v];
-                mint p = x + y, q = z + t, r = x - y, u = (z - t) * imag;
-                a[i] = p + q;
-                a[i+e] = p - q;
-                a[i+d] = r + u;
-                a[i+3*v] = r - u;
+        for (int s = 0; s < hi - lo; s += 2) {
+            int shift = inverse ? lo + s : hi - 2 - s;
+            int v = 1 << shift, len = partial ? v / 4 * 4 : v;
+            if (!left) {
+                first4<inverse>(a, v, imag);
+                if (b) first4<inverse>(b, v, imag);
             }
-            mint w = roots[2];
-            for (int g = 4; g < groups;) {
+            mint w = left ? tw[shift] : mint(1);
+            for (int g = left ? left >> shift : 4; g < (right >> shift); g += 4) {
+                w *= roots[__builtin_ctz(g)];
                 mint ww = w * w;
                 const Factor w1(w), w2(ww), w3(w * (inverse ? roots[1] : ww));
                 int start = g * v;
-                #pragma GCC ivdep
-                for (int j = 0; j < len; ++j) {
-                    int i = start + j;
-                    mint x = a[i], y = a[i+v], z = a[i+2*v], t = a[i+3*v];
-                    if constexpr (inverse) {
-                        mint p = x + y, q = z + t, r = (x - y) * w1, u = (z - t) * w3;
-                        a[i] = p + q;
-                        a[i+v] = r + u;
-                        a[i+2*v] = (p - q) * w2;
-                        a[i+3*v] = (r - u) * w2;
-                    } else {
-                        y = y * w1;
-                        z = z * w2;
-                        t = t * w3;
-                        mint p = x + z, q = y + t, r = x - z, u = (y - t) * imag;
-                        a[i] = p + q;
-                        a[i+v] = p - q;
-                        a[i+2*v] = r + u;
-                        a[i+3*v] = r - u;
+                auto apply = [&](mint* f) {
+                    #pragma GCC ivdep
+                    for (int j = 0; j < len; ++j) {
+                        int i = start + j;
+                        mint x = f[i], y = f[i+v], z = f[i+2*v], t = f[i+3*v];
+                        if constexpr (inverse) {
+                            mint p = x + y, q = z + t, r = (x - y) * w1, u = (z - t) * w3;
+                            f[i] = p + q;
+                            f[i+v] = r + u;
+                            f[i+2*v] = (p - q) * w2;
+                            f[i+3*v] = (r - u) * w2;
+                        } else {
+                            y = y * w1;
+                            z = z * w2;
+                            t = t * w3;
+                            mint p = x + z, q = y + t, r = x - z, u = (y - t) * imag;
+                            f[i] = p + q;
+                            f[i+v] = p - q;
+                            f[i+2*v] = r + u;
+                            f[i+3*v] = r - u;
+                        }
                     }
-                }
-                if ((g += 4) < groups) w *= roots[__builtin_ctz(g)];
+                };
+                apply(a);
+                if (b) apply(b);
             }
+            if constexpr (partial) tw[shift] = w;
         }
-        if (inverse && (k & 1)) radix2(a, n / 2);
     }
-#pragma GCC pop_options
-    void product4(vector<mint>& s, const vector<mint>& t, int k) {
-        mint step[capacity];
-        for (int j = 2; j < k; ++j) {
-            mint z = dw[j] * dw[j];
-            step[j] = z * z;
-        }
-        mint w = 1;
-        int n = s.size();
-        for (int i = 0; i < n; i += 4) {
-            auto mul2 = [&](mint a, mint b, mint c, mint d) {
-                mint p = a * c, q = b * d;
-                return pair<mint, mint>{p + w * q, (a + b) * (c + d) - p - q};
-            };
-            auto [e0, e1] = mul2(s[i], s[i+2], t[i], t[i+2]);
-            auto [o0, o1] = mul2(s[i+1], s[i+3], t[i+1], t[i+3]);
-            auto [m0, m1] = mul2(s[i]+s[i+1], s[i+2]+s[i+3], t[i]+t[i+1], t[i+2]+t[i+3]);
-            s[i] = e0 + w * o1;
-            s[i+1] = m0 - e0 - o0;
-            s[i+2] = e1 + o0;
-            s[i+3] = m1 - e1 - o1;
-            if (i + 4 < n) w *= step[__builtin_ctz(i + 4)];
+    template <bool inverse>
+    void transform(vector<mint>& a, int k) {
+        if (a.size() <= 1) return;
+        int n = 1 << k;
+        if (!inverse && (k & 1)) radix2(a.data(), n / 2);
+        stages<inverse, false>(a.data(), nullptr, 0, n, 0, k & ~1);
+        if (inverse && (k & 1)) radix2(a.data(), n / 2);
+    }
+    void product4(mint* s, const mint* t, int l, int r, mint& root) {
+        for (int pos = l; pos < r; pos += 16) {
+            if (pos) root *= dw[__builtin_ctz(pos) - 2];
+            mint h = root * dw[1];
+            mint weights[4] = {root, -root, h, -h};
+            #pragma GCC ivdep
+            for (int j = 0; j < 4; ++j) {
+                int i = pos + j*4;
+                mint w = weights[j];
+                if constexpr (is_same_v<mint, LazyMontgomeryModInt<mod>>) {
+                    auto center = [](mint x) { return int32_t(x.a) - int32_t(mod); };
+                    int32_t a[] = {center(s[i+1]*w), center(s[i+2]*w), center(s[i+3]*w),
+                                   center(s[i]), center(s[i+1]), center(s[i+2]), center(s[i+3])};
+                    int32_t b[] = {center(t[i]), center(t[i+1]), center(t[i+2]), center(t[i+3])};
+                    for (int k = 0; k < 4; ++k) {
+                        int64_t sum = 0;
+                        for (int u = 0; u < 4; ++u) sum += int64_t(a[k+3-u]) * b[u];
+                        int32_t v = int32_t(mint::reduce(uint64_t(sum)));
+                        s[i+k].a = v < 0 ? v + mod : v;
+                    }
+                } else {
+                    auto mul2 = [&](mint a, mint b, mint c, mint d) {
+                        mint p = a * c, q = b * d;
+                        return pair<mint, mint>{p + w * q, (a + b) * (c + d) - p - q};
+                    };
+                    auto [e0, e1] = mul2(s[i], s[i+2], t[i], t[i+2]);
+                    auto [o0, o1] = mul2(s[i+1], s[i+3], t[i+1], t[i+3]);
+                    auto [m0, m1] = mul2(s[i]+s[i+1], s[i+2]+s[i+3], t[i]+t[i+1], t[i+2]+t[i+3]);
+                    s[i] = e0 + w * o1;
+                    s[i+1] = m0 - e0 - o0;
+                    s[i+2] = e1 + o0;
+                    s[i+3] = m1 - e1 - o1;
+                }
+            }
         }
     }
 
+#pragma GCC pop_options
  public:
     // ntt と intt の入力長は 0 または 2^k（0 <= k <= level）。intt は正規化済みの逆変換。
     void ntt(vector<mint> &a) {
@@ -176,22 +209,36 @@ struct NTT{
         int block = size - m + 1;
         vector<mint> s(size), t(size), result(block < n ? len : 0);
         for (int i = 0; i < m; ++i) t[i] = convert(b[i]);
-        transform<false, true>(t, k);
-        mint scale = mint(size / 4).inverse();
+        mint fw[capacity], iw[capacity];
+        const Fixed scale(mint(size / 4).inverse());
+        constexpr int tile_log = 12;
+        int top = (k - 1) & ~1, cut = min(top, tile_log), tile = min(size, 1 << tile_log);
         for (int pos = 0; pos < n; pos += block) {
             int count = min(block, n - pos);
             for (int i = 0; i < count; ++i) s[i] = convert(a[pos+i]);
             if (pos) fill(s.begin() + count, s.end(), mint(0));
-            transform<false, true>(s, k);
-            product4(s, t, k);
-            transform<true, true>(s, k);
-            if (block >= n) result.swap(s);
-            else {
-                for (int i = 0; i < count + m - 1; ++i) result[pos+i] += s[i];
+            mint* x = s.data();
+            mint* y = pos ? nullptr : t.data();
+            mint w = 1;
+            if (k & 1) {
+                radix2(x, size / 2);
+                if (y) radix2(y, size / 2);
             }
+            stages<false, true>(x, y, 0, size, cut, k & ~1, fw);
+            for (int l = 0; l < size; l += tile) {
+                stages<false, true>(x, y, l, l + tile, 2, cut, fw);
+                product4(x, t.data(), l, l + tile, w);
+                stages<true, true>(x, nullptr, l, l + tile, 2, cut, iw);
+            }
+            stages<true, true>(x, nullptr, 0, size, cut, top, iw);
+            if (k & 1) radix2<true>(x, size / 2, scale);
+            else first4<true, true>(x, size / 4, Fixed(dy[1] * scale), scale);
+            if (block >= n) {
+                s.resize(len);
+                return s;
+            }
+            for (int i = 0; i < count + m - 1; ++i) result[pos+i] += s[i];
         }
-        result.resize(len);
-        for (auto& x : result) x *= scale;
         return result;
     }
     // 長さ n の変換結果を、元の列を 0 埋めして長さ 2n にした場合の変換結果に拡張する。

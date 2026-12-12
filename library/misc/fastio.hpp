@@ -166,6 +166,40 @@ bool read(T& value) {
     return true;
 }
 
+template <class T>
+auto read(T& value) -> decltype(T::get_mod(), value.get(), bool()) {
+    if (input.end - input.pos >= 10) {
+        const char* p = input.data + input.pos;
+        uint64_t digits = inner::load_eight(p);
+        if (static_cast<unsigned char>(p[9]) <= ' ' && is_digit(p[8]) && inner::eight_digits(digits)) {
+            value = T(inner::parse_eight(digits) * 10 + (p[8] - '0'));
+            input.pos += 10;
+            return true;
+        }
+        if (static_cast<unsigned char>(p[1]) <= ' ' && is_digit(p[0])) {
+            value = T(p[0] - '0');
+            input.pos += 2;
+            return true;
+        }
+    }
+    long long x;
+    if (!read(x)) return false;
+    value = T(x);
+    return true;
+}
+
+template <class V>
+auto read(V& values) -> decltype(values.begin(), values.end(), bool()) {
+    for (auto&& x : values) {
+        if constexpr (is_same_v<typename V::value_type, bool>) {
+            bool b;
+            if (!read(b)) return false;
+            x = b;
+        } else if (!read(x)) return false;
+    }
+    return true;
+}
+
 inline void write(char value) {
     if (output.size == buffer_size) output.drain();
     output.data[output.size++] = value;
@@ -289,23 +323,56 @@ void write(T value) {
     }
 }
 
+template <class T>
+auto write(const T& value) -> decltype(T::get_mod(), value.get(), void()) {
+    write(value.get());
+}
+
+template <class V, class S = char, enable_if_t<!is_convertible_v<const V&, string_view>, int> = 0>
+auto write(const V& values, const S& delimiter = ' ') -> decltype(values.begin(), values.end(), void()) {
+    bool first = true;
+    for (const typename V::value_type& x : values) {
+        if (!first) write(delimiter);
+        write(x);
+        first = false;
+    }
+}
+
+template <class S>
+struct Separator { S value; };
+
+struct SeparatorKey {
+    template <class S>
+    constexpr Separator<S> operator=(S value) const { return {value}; }
+};
+
 }  // namespace detail
 
-// EOF や不正な値では false を返す。失敗した引数は元の値を保持する。
+inline constexpr detail::SeparatorKey sep{};
+
+// vector は現在の要素数だけ、modint は long long の範囲で読み込む。
+// EOF や不正な値では false を返す。失敗した要素以降は変更しない。
 template <typename... Ts>
 bool rd(Ts&... values) {
     return (detail::read(values) && ...);
 }
 
-// 引数を順に出力する。空白などの区切りは引数で指定する。
+// 引数を順に連結する。vector の要素間は空白区切りで、末尾に区切りは付けない。
 template <typename... Ts>
 void wt(const Ts&... values) {
     (detail::write(values), ...);
 }
 
+// wt(v, sep = ',') や wtn(v, sep = ", ") で区切りを指定できる。
+template <class V, class S>
+void wt(const V& values, const detail::Separator<S>& delimiter) {
+    detail::write(values, delimiter.value);
+}
+
 template <typename... Ts>
 void wtn(const Ts&... values) {
-    wt(values..., '\n');
+    wt(values...);
+    detail::write('\n');
 }
 
 template <typename T, enable_if_t<numeric_limits<decay_t<T>>::is_integer && !is_same_v<T, char>, int> = 0>
