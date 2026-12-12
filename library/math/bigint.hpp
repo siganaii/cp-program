@@ -21,9 +21,9 @@ struct TENS {
  private:
   long double _tend[offset * 2 + 1];
 };
-}  // namespace MultiPrecisionIntegerImpl
+}
 
-// 0 は neg=false, dat={} として扱う
+// dat は 10^9 進の下位桁から並べる。0 は neg=false, dat={}。
 struct MultiPrecisionInteger {
   using M = MultiPrecisionInteger;
   inline constexpr static MultiPrecisionIntegerImpl::TENS tens = {};
@@ -51,11 +51,12 @@ struct MultiPrecisionInteger {
     }
   }
 
+  // 符号は省略可。10進整数として不正な文字列なら invalid_argument を送出する。
   MultiPrecisionInteger(const string& s) : neg(false) {
     if (!assign(s)) throw invalid_argument("invalid bigint");
   }
 
-  // 不正な文字列では値を変えずに false を返す。成功時は dat の領域を再利用する。
+  // 変換に失敗した場合は元の値を保ち、false を返す。
   bool assign(string_view s) {
     if (s.empty()) return false;
     bool negative = s.front() == '-';
@@ -93,6 +94,7 @@ struct MultiPrecisionInteger {
   friend M operator*(const M& lhs, const M& rhs) {
     return {lhs.neg != rhs.neg, _mul(lhs.dat, rhs.dat)};
   }
+  // 商は 0 方向に丸め、0 以外の余りは lhs と同符号。0 除算では exit(1)。
   friend pair<M, M> divmod(const M& lhs, const M& rhs) {
     pair<M, M> result;
     auto& [q, r] = result;
@@ -125,8 +127,8 @@ struct MultiPrecisionInteger {
   friend bool operator<=(const M& a, const M& b) { return !(b < a); }
   friend bool operator>=(const M& a, const M& b) { return !(a < b); }
 
-  // a * 10^b (1 <= |a| < 10) の形で渡す
-  // 相対誤差：10^{-16} ~ 10^{-19} 程度 (処理系依存)
+  // a * 10^b の形で {a, b} を返す。0 は {0, 0}、それ以外は 1 <= |a| < 10。
+  // 相対誤差の目安は 10^-16 ～ 10^-19 程度（処理系依存）。
   pair<long double, int> dfp() const {
     if (is_zero()) return {0, 0};
     int l = max<int>(0, _size() - 3);
@@ -151,7 +153,7 @@ struct MultiPrecisionInteger {
     }
     return a * powl(10, b);
   }
-  // 変換先の範囲を超える場合は out_of_range を送出する。
+  // to_ll と to_i128 は変換先の範囲を超えると out_of_range を送出する。
   long long to_ll() const { return _to_signed<long long>(); }
   __int128_t to_i128() const { return _to_signed<__int128_t>(); }
 
@@ -166,11 +168,9 @@ struct MultiPrecisionInteger {
     return os << m.to_string();
   }
 
-  // 内部の関数をテスト
   static void _test_private_function(const M&, const M&);
 
  private:
-  // 減算時は右辺の符号だけ反転し、桁配列のコピーを避ける。
   static M _sum(const M& lhs, const M& rhs, bool rhs_neg) {
     if (lhs.neg == rhs_neg) return {lhs.neg, _add(lhs.dat, rhs.dat)};
     if (_lt(lhs.dat, rhs.dat)) return {rhs_neg, _sub(rhs.dat, lhs.dat)};
@@ -183,20 +183,15 @@ struct MultiPrecisionInteger {
     return lexicographical_compare(a.rbegin(), a.rend(), b.rbegin(), b.rend());
   }
   static bool _leq(const vector<int>& a, const vector<int>& b) { return !_lt(b, a); }
-  // a == 1
-  static bool _is_one(const vector<int>& a) {
-    return (int)a.size() == 1 && a[0] == 1;
-  }
-  // 末尾 0 を削除
+  static bool _is_one(const vector<int>& a) { return a.size() == 1 && a[0] == 1; }
   static void _shrink(vector<int>& a) {
     while (a.size() && a.back() == 0) a.pop_back();
   }
-  // 末尾の 0 を削除し、0 の符号をそろえる。
   void _shrink() {
     _shrink(dat);
     if (dat.empty()) neg = false;
   }
-  // a は b 以上の桁数。繰り上がりを +1、繰り下がりを -1 として扱う。
+  // a.size() >= b.size() が前提。減算では a >= b も必要。
   template <bool Subtract>
   static vector<int> _combine(const vector<int>& a, const vector<int>& b) {
     vector<int> c(a.size() + (Subtract ? 0 : 1));
@@ -219,55 +214,51 @@ struct MultiPrecisionInteger {
     assert(_leq(b, a));
     return _combine<true>(a, b);
   }
-  // a * b (fft)
-  static vector<int> _mul_fft(const vector<int>& a, const vector<int>& b) {
-    if (a.empty() || b.empty()) return {};
-    auto m = ArbitraryNTT::multiply_u128(a, b);
-    vector<int> c;
-    c.reserve(m.size() + 3);
-    __uint128_t x = 0;
-    for (int i = 0;; i++) {
-      if (i >= (int)m.size() && x == 0) break;
-      if (i < (int)m.size()) x += m[i];
-      c.push_back(x % D);
-      x /= D;
+  static vector<int> _mul_ntt(const vector<int>& a, const vector<int>& b) {
+    constexpr uint64_t w = ArbitraryNTT::w2;
+    ArbitraryNTT::CRT product(a, b);
+    vector<int> c(a.size() + b.size());
+    uint64_t carry = 0;
+    for (size_t i = 0; i + 1 < c.size(); ++i) {
+      auto [lo, hi] = product[i];
+      uint64_t x = lo + hi * (w % D) + carry;
+      c[i] = x % D;
+      carry = hi * (w / D) + x / D;
     }
+    c.back() = carry;
     _shrink(c);
     return c;
   }
-  // a * b (naive)
+
+  static constexpr int naive_limit = 256;
+
   static vector<int> _mul_naive(const vector<int>& a, const vector<int>& b) {
-    if (a.empty() || b.empty()) return {};
-    vector<long long> prod(a.size() + b.size());
-    for (int i = 0; i < (int)a.size(); i++) {
-      for (int j = 0; j < (int)b.size(); j++) {
-        long long p = 1LL * a[i] * b[j];
-        prod[i + j] += p;
-        if (prod[i + j] >= (4LL * D * D)) {
-          prod[i + j] -= 4LL * D * D;
-          prod[i + j + 1] += 4LL * D;
-        }
-      }
+    static_assert(D % 512 == 0);
+    static_assert((__uint128_t(naive_limit) * D * D >> 9) <= numeric_limits<uint64_t>::max());
+    const size_t n = a.size(), m = b.size();
+    vector<int> c(n + m);
+    uint64_t carry = 0;
+    for (size_t k = 0; k < n + m - 1; ++k) {
+      size_t first = k < m ? 0 : k - m + 1;
+      size_t last = min(n, k + 1);
+      __uint128_t sum = carry;
+      for (size_t i = first; i < last; ++i) sum += uint64_t(a[i]) * b[k - i];
+      carry = uint64_t(sum >> 9) / (D >> 9);
+      c[k] = sum - __uint128_t(carry) * D;
     }
-    vector<int> c(prod.size() + 1);
-    long long x = 0;
-    int i = 0;
-    for (; i < (int)prod.size(); i++) x += prod[i], c[i] = x % D, x /= D;
-    while (x) c[i] = x % D, x /= D, i++;
+    c.back() = carry % D;
+    if (carry >= D) c.push_back(carry / D);
     _shrink(c);
     return c;
   }
-  // a * b
   static vector<int> _mul(const vector<int>& a, const vector<int>& b) {
     if (a.empty() || b.empty()) return {};
     if (_is_one(a)) return b;
     if (_is_one(b)) return a;
-    if (min<int>(a.size(), b.size()) <= 128) {
-      return a.size() < b.size() ? _mul_naive(b, a) : _mul_naive(a, b);
-    }
-    return _mul_fft(a, b);
+    if (min(a.size(), b.size()) <= naive_limit) return _mul_naive(a, b);
+    return _mul_ntt(a, b);
   }
-  // 1 <= B < 1e9
+  // 1 <= b < 10^9
   static pair<vector<int>, vector<int>> _divmod_1e9(const vector<int>& a,
                                                     const vector<int>& b) {
     assert((int)b.size() == 1);
@@ -284,7 +275,7 @@ struct MultiPrecisionInteger {
     _shrink(quo);
     return {quo, d ? vector<int>{int(d)} : vector<int>{}};
   }
-  // 0 <= A, 1 <= B
+  // a >= 0, b >= 1
   static pair<vector<int>, vector<int>> _divmod_naive(const vector<int>& a,
                                                       const vector<int>& b) {
     assert(1 <= (int)b.size());
@@ -294,7 +285,6 @@ struct MultiPrecisionInteger {
       long long x = 1LL * a[1] * D + a[0], y = 1LL * b[1] * D + b[0];
       return {M(x / y).dat, M(x % y).dat};
     }
-    // B >= 1e9, A >= B
     int norm = D / (b.back() + 1);
     vector<int> x = _mul(a, {norm});
     vector<int> y = _mul(b, {norm});
@@ -302,18 +292,13 @@ struct MultiPrecisionInteger {
     vector<int> quo(x.size() - y.size() + 1);
     vector<int> rem(x.end() - y.size(), x.end());
     for (int i = quo.size() - 1; i >= 0; i--) {
-      if (rem.size() < y.size()) {
-        // do nothing
-      } else if (rem.size() == y.size()) {
-        if (_leq(y, rem)) {
-          quo[i] = 1, rem = _sub(rem, y);
-        }
-      } else {
+      if (rem.size() == y.size() && _leq(y, rem)) {
+        quo[i] = 1, rem = _sub(rem, y);
+      } else if (rem.size() > y.size()) {
         assert(y.size() + 1 == rem.size());
         long long rb = 1LL * rem[rem.size() - 1] * D + rem[rem.size() - 2];
         int q = rb / yb;
         vector<int> yq = _mul(y, {q});
-        // 真の商は q-2 以上 q+1 以下だが自信が無いので念のため while を回す
         while (_lt(rem, yq)) q--, yq = _sub(yq, y);
         rem = _sub(rem, yq);
         while (_leq(y, rem)) q++, rem = _sub(rem, y);
@@ -327,7 +312,7 @@ struct MultiPrecisionInteger {
     return {quo, q2};
   }
 
-  // 1 / a を 絶対誤差 B^{-deg} で求める
+  // a.back() >= D / 2 が前提。D^(a.size() + deg) / a の近似整数を返す。
   static vector<int> _calc_inv(const vector<int>& a, int deg) {
     assert(!a.empty() && D / 2 <= a.back() and a.back() < D);
     int k = deg, c = a.size();
@@ -376,7 +361,7 @@ struct MultiPrecisionInteger {
     return {q, q2};
   }
 
-  // 最上位から dat[low] までを10進表記にする。呼び出し側で 0 は処理済み。
+  // 0 <= low < dat.size()。最上位から dat[low] までを10進表記で返す。
   string _decimal(int low, bool negative) const {
     char buf[logD + 1];
     if (negative) buf[0] = '-';
@@ -391,7 +376,6 @@ struct MultiPrecisionInteger {
 
   template <typename I>
   I _to_signed() const {
-    // 最小値も表現できるように、負の値として桁を積み上げる。
     const I limit = neg ? numeric_limits<I>::min() : -numeric_limits<I>::max();
     const I cutoff = limit / D;
     const int last_digit = -(limit % D);
