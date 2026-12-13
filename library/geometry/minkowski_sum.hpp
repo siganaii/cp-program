@@ -2,13 +2,13 @@
 #include "library/geometry/geometry-base.hpp"
 
 template <typename T> int lower_or_upper(const PointBase<T> &p) {
-  if (p.y != 0)
-    return (p.y > 0 ? 1 : -1);
-  if (p.x > 0)
-    return -1;
-  if (p.x < 0)
-    return 1;
-  return 0;
+    if (p.y != 0)
+        return (p.y > 0 ? 1 : -1);
+    if (p.x > 0)
+        return -1;
+    if (p.x < 0)
+        return 1;
+    return 0;
 }
 // A,Bは凸多角形の点を順番に列挙したもの。O(|A|+|B|)。
 // 整数座標では結果の各座標がTの範囲に収まることを要求する。

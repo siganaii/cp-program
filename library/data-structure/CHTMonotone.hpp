@@ -14,9 +14,9 @@ struct CHTMonotone {
             if ((x < 0) != (y < 0)) return x >= 0;
             // 絶対値の積は unsigned 128-bit に収め、符号付き積の overflow を避ける。
             __uint128_t lhs = (__uint128_t)(x < 0 ? -x : x) *
-                              (__uint128_t)((__int128)b.first - c.first);
+                (__uint128_t)((__int128)b.first - c.first);
             __uint128_t rhs = (__uint128_t)(y < 0 ? -y : y) *
-                              (__uint128_t)((__int128)a.first - b.first);
+                (__uint128_t)((__int128)a.first - b.first);
             return x < 0 ? lhs <= rhs : lhs >= rhs;
         }
         else {

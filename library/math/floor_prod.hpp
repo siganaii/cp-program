@@ -29,7 +29,7 @@ struct floor_prod {
         ull q = ull(y_max / m);
         ull r = ull(y_max % m);
         return op(op(op(prefix, solve(q - 1, a, m, u128(m) + a - b - 1, vertical, horizontal)), vertical),
-                  pow_monoid(horizontal, r / a));
+            pow_monoid(horizontal, r / a));
     }
 
     S operator()(ull n, ull m, ull a, ull b) const {

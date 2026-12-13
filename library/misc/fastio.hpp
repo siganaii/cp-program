@@ -70,7 +70,7 @@ inline bool is_digit(int c) { return '0' <= c && c <= '9'; }
 
 template <typename T>
 using magnitude_type = conditional_t<(sizeof(T) > sizeof(unsigned long long)),
-                                     __uint128_t, unsigned long long>;
+    __uint128_t, unsigned long long>;
 
 template <typename T, enable_if_t<numeric_limits<T>::is_integer, int> = 0>
 bool read(T& value) {
@@ -324,7 +324,7 @@ template <typename T, enable_if_t<is_floating_point_v<T>, int> = 0>
 void write(T value) {
     char digits[128];
     int size = snprintf(digits, sizeof(digits), "%.*Lg",
-                             numeric_limits<T>::max_digits10, static_cast<long double>(value));
+        numeric_limits<T>::max_digits10, static_cast<long double>(value));
     if (size > 0 && static_cast<size_t>(size) < sizeof(digits)) {
         write(string_view(digits, size));
     }

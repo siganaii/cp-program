@@ -15,8 +15,8 @@ struct ReversibleSplayTreeNode {
 template <typename T, T (*f)(T, T), T (*ts)(T)>
 struct ReversibleSplayTree
     : ReversibleBBST<SplayTreeBase<ReversibleSplayTreeNode<T>>,
-                     ReversibleSplayTreeNode<T>, T, f, ts> {
-  using Node = ReversibleSplayTreeNode<T>;
+        ReversibleSplayTreeNode<T>, T, f, ts> {
+    using Node = ReversibleSplayTreeNode<T>;
 };
 
 /**

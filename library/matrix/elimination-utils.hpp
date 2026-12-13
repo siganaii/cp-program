@@ -31,7 +31,7 @@ struct EliminationTolerance {
         else return T(0);
     }
     T quotient_scale(const T &quotient, const T &denominator,
-                     const T &numerator_scale, int row, int col) const {
+        const T &numerator_scale, int row, int col) const {
         if constexpr (std::is_floating_point<T>::value) {
             // 割る値の誤差も、消去に使う係数へ伝わる。
             return (numerator_scale + std::abs(quotient) * scale[row][col]) / std::abs(denominator);
@@ -43,7 +43,7 @@ struct EliminationTolerance {
         value *= factor;
     }
     void subtract_product(T &value, const T &a, const T &b, const T &factor_scale,
-                          int row, int col, int pivot) {
+        int row, int col, int pivot) {
         value -= a * b;
         if constexpr (std::is_floating_point<T>::value) {
             // 過去の打ち消し合いも含め、演算に使った値の大きさを引き継ぐ。

@@ -7,7 +7,7 @@ struct SWAG {
 
     SWAG(F _f, T _i) : f(_f), I(_i), f0(_i), f1(_i) {}
 
-    private:
+private:
     void push_s0(const T &x) {
         a0.push_back(x);
         r0.push_back(f0 = f(x, f0));
@@ -25,7 +25,7 @@ struct SWAG {
         f1 = I;
     }
 
-    public:
+public:
     void push(const T &x) {
         if (a0.empty()) {
             push_s0(x);

@@ -91,15 +91,15 @@ public:
     HLD() = default;
     HLD(G& _g, int _root = 0)
         : g(_g),
-          root(_root),
-          id(0),
-          size(g.size(), 0),
-          depth(g.size(), 0),
-          down(g.size(), -1),
-          up(g.size(), -1),
-          ord(g.size(), 0),
-          nxt(g.size(), root),
-          par(g.size(), -1) {
+        root(_root),
+        id(0),
+        size(g.size(), 0),
+        depth(g.size(), 0),
+        down(g.size(), -1),
+        up(g.size(), -1),
+        ord(g.size(), 0),
+        nxt(g.size(), root),
+        par(g.size(), -1) {
         dfs_sz(root);
         dfs_hld(root);
     }

@@ -3,7 +3,7 @@
 #include "library/fps/multipoint-evaluation.hpp"
 template <class mint>
 FormalPowerSeries<mint> PolynomialInterpolation(const vector<mint> &xs,
-                                                const vector<mint> &ys) {
+    const vector<mint> &ys) {
     using fps = FormalPowerSeries<mint>;
     assert(xs.size() == ys.size());
     if (xs.empty()) return {};

@@ -5,9 +5,9 @@ vector<int> prime_enumerate(int N) {
     for (int p = 5, d = 4, i = 1, sqn = sqrt(N); p <= sqn; p += d = 6 - d, i++) {
         if (!sieve[i]) continue;
         for (int q = p * p / 3, r = d * p / 3 + (d * p % 3 == 2), s = 2 * p,
-                qe = sieve.size();
+            qe = sieve.size();
             q < qe; q += r = s - r)
-        sieve[q] = 0;
+            sieve[q] = 0;
     }
     vector<int> ret{2, 3};
     for (int p = 5, d = 4, i = 1; p <= N; p += d = 6 - d, i++)

@@ -124,7 +124,7 @@ AreaNumber<Count> area_atan2(AreaNumber<Count> y, AreaNumber<Count> x) {
     if (x == 0 && y == 0) return 0;
     // long doubleの円周率を拡張せず、同じ精度で一度だけ計算する。
     static const Q pi = area_atan_series(Q(1) / Q(5)) * Q(16)
-                              - area_atan_series(Q(1) / Q(239)) * Q(4);
+        - area_atan_series(Q(1) / Q(239)) * Q(4);
     bool negative_x = x < 0, negative_y = y < 0;
     if (negative_x) x = -x;
     if (negative_y) y = -y;

@@ -1,13 +1,13 @@
 #pragma once
 template <class S,
-          S (*op)(S, S),
-          S (*e)(),
-          class F,
-          S (*mapping)(F, S),
-          F (*composition)(F, F),
-          F (*id)()>
+    S (*op)(S, S),
+    S (*e)(),
+    class F,
+    S (*mapping)(F, S),
+    F (*composition)(F, F),
+    F (*id)()>
 struct lazy_segtree {
-  public:
+public:
     lazy_segtree() : lazy_segtree(0) {}
     explicit lazy_segtree(int n) : lazy_segtree(vector<S>(n, e())) {}
     explicit lazy_segtree(const vector<S>& v) : _n(int(v.size())) {
@@ -157,7 +157,7 @@ struct lazy_segtree {
         return 0;
     }
 
-  private:
+private:
     int _n, size, log;
     vector<S> d;
     vector<F> lz;

@@ -34,5 +34,5 @@ vector<int> manacher(T s,bool calc_even = true) {
     } else {
         for(auto &&x: rad) x = 2 * x - 1;
     }
-  return rad;
+    return rad;
 }

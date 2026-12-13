@@ -131,7 +131,7 @@ vector<mint> multiply(const vector<mint> &a, const vector<mint> &b) {
     if (small <= 40 || (small < 128 && max(a.size(), b.size()) < 16u * small)) {
         vector<mint> ret(a.size() + b.size() - 1);
         for (int i = 0; i < (int)a.size(); ++i)
-        for (int j = 0; j < (int)b.size(); ++j) ret[i + j] += a[i] * b[j];
+            for (int j = 0; j < (int)b.size(); ++j) ret[i + j] += a[i] * b[j];
         return ret;
     }
     auto values = [](const vector<mint>& v) {
@@ -152,7 +152,7 @@ vector<u128> multiply_u128(const vector<T> &s, const vector<T> &t) {
     if (min<int>(s.size(), t.size()) < 128) {
         vector<u128> ret(s.size() + t.size() - 1);
         for (int i = 0; i < (int)s.size(); ++i)
-        for (int j = 0; j < (int)t.size(); ++j) ret[i + j] += u128(s[i]) * u128(t[j]);
+            for (int j = 0; j < (int)t.size(); ++j) ret[i + j] += u128(s[i]) * u128(t[j]);
         return ret;
     }
     CRT product(s, t);

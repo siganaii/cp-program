@@ -14,7 +14,7 @@ Point crosspoint(const Line &l, const Line &m) {
     Real along_d = geometry_detail::line_cross(m.a, m.b, p) / det;
     Real along_e = -geometry_detail::line_cross(l.a, l.b, p) / det;
     return {fmal(d.x, along_d, fmal(e.x, along_e, p.x)),
-            fmal(d.y, along_d, fmal(e.y, along_e, p.y))};
+        fmal(d.y, along_d, fmal(e.y, along_e, p.y))};
 }
 Point crosspoint(const Segment &l, const Segment &m) {
     // 交点の存在を要求する。重なる場合は両方の線分に属する端点を返す。
@@ -58,7 +58,7 @@ pair<Point,Point> crosspoint(const Circle &c1,const Circle &c2) {
     if (small.r < large.r * 0.5L) {
         // 半径差が大きい場合は d^2 - large.r^2 を先に因数分解する。
         a = (d - large.r) * (0.5L + 0.5L * (large.r / d))
-          + small.r * (0.5L * (small.r / d));
+            + small.r * (0.5L * (small.r / d));
     } else {
         // 半径が近い場合は半径同士の差を使い、近接した中心にも対応する。
         a = d * 0.5L + ((small.r - large.r) / d) * (small.r * 0.5L + large.r * 0.5L);

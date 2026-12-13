@@ -28,7 +28,7 @@ struct Count_Points_In_Triangles {
         int x = tri[i][k] - tri[i][j] - tri[j][k];
         return x - seg[i][j] - seg[j][k] - point[j];
     }
-    private:
+private:
     P take_origin() {
         int N = A.size(),M = B.size();
         while (1) {

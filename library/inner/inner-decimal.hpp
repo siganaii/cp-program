@@ -16,7 +16,7 @@ inline uint64_t load_eight(const char* p) {
 inline uint64_t non_digit_mask(uint64_t digits) {
     // '9' に 0x46 を足すと 0x7f になり、'0' は 0x30。
     return ((digits + 0x4646464646464646ULL) | (digits - 0x3030303030303030ULL))
-           & 0x8080808080808080ULL;
+        & 0x8080808080808080ULL;
 }
 
 inline bool eight_digits(uint64_t digits) {

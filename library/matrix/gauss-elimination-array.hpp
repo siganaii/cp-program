@@ -4,8 +4,8 @@
 // det は基本的に H == W かつ pivot_end == W の正方行列の場合のみ意味を持つ
 template <typename T, int H, int W>
 pair<int, T> GaussEliminationArray(MatrixArray<T, H, W> &a,
-                              int pivot_end = -1,
-                              bool diagonalize = false) {
+    int pivot_end = -1,
+    bool diagonalize = false) {
     if constexpr (H == 0) {
         return {0, T(1)};
     }

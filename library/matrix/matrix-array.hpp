@@ -62,7 +62,7 @@ struct MatrixArray {
                 for (int k = 0; k + 1 < H; k += 2) {
                     for (int j = 0; j < H; ++j) {
                         sum[j] += uint64_t(A[i][k].a) * B[k][j].a
-                                + uint64_t(A[i][k + 1].a) * B[k + 1][j].a;
+                            + uint64_t(A[i][k + 1].a) * B[k + 1][j].a;
                         if (k && sum[j] >= limit) sum[j] -= limit;
                     }
                 }

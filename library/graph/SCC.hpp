@@ -58,57 +58,57 @@ inline int reverse_components(const vector<size_t>& start, const vector<int>& ed
 // SCC(g, false) はdagの構築を省略する。size() は強連結成分の個数。
 template <typename G>
 struct SCC {
-    private:
-        const G &g;
-        vector<int> comp;
-        vector<vector<int>> blng;
-    public:
-        vector<vector<int>> dag;
-        SCC(G &_g, bool build_dag = true):g(_g){ build(build_dag); }
-        int size() const { return blng.size(); }
-        int operator[](int k){return comp[k]; }
-        vector<int> &belong(int i){return blng[i]; }
-    private:
-        void build(bool build_dag) {
-            const int n = g.size();
-            vector<size_t> start(n + 1);
-            for (int v = 0; v < n; ++v) start[v + 1] = start[v] + g[v].size();
-            vector<int> edges(start.back());
-            for (int v = 0; v < n; ++v) {
-                size_t next = start[v];
-                for (const auto &to : g[v]) edges[next++] = to;
-            }
-            int groups = scc_detail::reverse_components(start, edges, comp);
-            if (build_dag) dag.resize(groups);
-            blng.resize(groups);
-            if (groups == 0) return;
-            if (groups == 1) {
-                blng[0].resize(n);
-                for (int v = 0; v < n; ++v) blng[0][v] = v;
-                return;
-            }
-            vector<int> sizes(groups);
-            for (int v = 0; v < n; ++v) {
-                comp[v] = groups - 1 - comp[v];
-                ++sizes[comp[v]];
-            }
-            for (int c = 0; c < groups; ++c) blng[c].reserve(sizes[c]);
-            for (int v = 0; v < n; ++v) blng[comp[v]].push_back(v);
-            if (!build_dag) return;
-            vector<size_t> degrees(groups);
-            for (int v = 0; v < n; ++v) {
-                int c = comp[v];
-                for (size_t i = start[v]; i < start[v + 1]; ++i) {
-                    if (c != comp[edges[i]]) ++degrees[c];
-                }
-            }
-            for (int c = 0; c < groups; ++c) dag[c].reserve(degrees[c]);
-            for (int v = 0; v < n; ++v) {
-                int c = comp[v];
-                for (size_t i = start[v]; i < start[v + 1]; ++i) {
-                    int to = comp[edges[i]];
-                    if (c != to) dag[c].push_back(to);
-                }
+private:
+    const G &g;
+    vector<int> comp;
+    vector<vector<int>> blng;
+public:
+    vector<vector<int>> dag;
+    SCC(G &_g, bool build_dag = true):g(_g){ build(build_dag); }
+    int size() const { return blng.size(); }
+    int operator[](int k){return comp[k]; }
+    vector<int> &belong(int i){return blng[i]; }
+private:
+    void build(bool build_dag) {
+        const int n = g.size();
+        vector<size_t> start(n + 1);
+        for (int v = 0; v < n; ++v) start[v + 1] = start[v] + g[v].size();
+        vector<int> edges(start.back());
+        for (int v = 0; v < n; ++v) {
+            size_t next = start[v];
+            for (const auto &to : g[v]) edges[next++] = to;
+        }
+        int groups = scc_detail::reverse_components(start, edges, comp);
+        if (build_dag) dag.resize(groups);
+        blng.resize(groups);
+        if (groups == 0) return;
+        if (groups == 1) {
+            blng[0].resize(n);
+            for (int v = 0; v < n; ++v) blng[0][v] = v;
+            return;
+        }
+        vector<int> sizes(groups);
+        for (int v = 0; v < n; ++v) {
+            comp[v] = groups - 1 - comp[v];
+            ++sizes[comp[v]];
+        }
+        for (int c = 0; c < groups; ++c) blng[c].reserve(sizes[c]);
+        for (int v = 0; v < n; ++v) blng[comp[v]].push_back(v);
+        if (!build_dag) return;
+        vector<size_t> degrees(groups);
+        for (int v = 0; v < n; ++v) {
+            int c = comp[v];
+            for (size_t i = start[v]; i < start[v + 1]; ++i) {
+                if (c != comp[edges[i]]) ++degrees[c];
             }
         }
+        for (int c = 0; c < groups; ++c) dag[c].reserve(degrees[c]);
+        for (int v = 0; v < n; ++v) {
+            int c = comp[v];
+            for (size_t i = start[v]; i < start[v + 1]; ++i) {
+                int to = comp[edges[i]];
+                if (c != to) dag[c].push_back(to);
+            }
+        }
+    }
 };

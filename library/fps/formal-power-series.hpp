@@ -107,8 +107,8 @@ struct FormalPowerSeries : vector<mint> {
         FPS ret(max(0, n - 1));
         mint one(1), coeff(1);
         for (int i = 1; i < n; i++) {
-        ret[i - 1] = (*this)[i] * coeff;
-        coeff += one;
+            ret[i - 1] = (*this)[i] * coeff;
+            coeff += one;
         }
         return ret;
     }

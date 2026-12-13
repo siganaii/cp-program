@@ -1,13 +1,13 @@
 #pragma once
 template <typename T> 
 struct Edge {
-	int from, to;
-	T cost;
-	Edge() = default;
-	Edge(int _to, T _cost) : from(-1), to(_to), cost(_cost) {}
-	Edge(int _from, int _to, T _cost) : from(_from), to(_to), cost(_cost) {}
-	bool operator < (const Edge &a) const { return cost < a.cost; }
-	bool operator > (const Edge &a) const { return cost > a.cost; }
+    int from, to;
+    T cost;
+    Edge() = default;
+    Edge(int _to, T _cost) : from(-1), to(_to), cost(_cost) {}
+    Edge(int _from, int _to, T _cost) : from(_from), to(_to), cost(_cost) {}
+    bool operator < (const Edge &a) const { return cost < a.cost; }
+    bool operator > (const Edge &a) const { return cost > a.cost; }
     Edge &operator = (const int &x) {
         to = x;
         return *this;
@@ -17,7 +17,7 @@ struct Edge {
         return os << edge.to;
     }
 };
- 
+
 template <typename T>
 using Edges = vector<Edge<T>>;
 template <typename T>

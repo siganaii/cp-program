@@ -31,15 +31,15 @@ struct Tree {
             }
         }
     }
-    public:
+public:
     Tree(G& _g, int _r = 0) : g(_g), root(_r) { build(); }
     int depth(int u) const { return dp[u]; }
     int par(int u) const { return u == root ? -1 : bl[u][0]; }
     int kth_ancestor(int u, int k) const {
         if (k < 0 || dp[u] < k) return -1;
         while (k) {
-        int t = __builtin_ctz(k);
-        u = bl[u][t], k ^= 1 << t;
+            int t = __builtin_ctz(k);
+            u = bl[u][t], k ^= 1 << t;
         }
         return u;
     }

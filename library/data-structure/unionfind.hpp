@@ -1,6 +1,6 @@
 #pragma once
 struct unionfind {
-  public:
+public:
     unionfind() : _n(0) {}
     explicit unionfind(int n) : _n(n), parent_or_size(n, -1) {}
     //leaderが返り値
@@ -43,11 +43,11 @@ struct unionfind {
         }
         result.erase(
             remove_if(result.begin(), result.end(),
-                           [&](const vector<int>& v) { return v.empty(); }),
+                [&](const vector<int>& v) { return v.empty(); }),
             result.end());
         return result;
     }
-  private:
+private:
     int _n;
     // root node: -1 * component size
     // otherwise: parent

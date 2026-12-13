@@ -47,7 +47,7 @@ struct FenwickTree_01 {
     }
     // get sum of [l,r)
     int prod(int l,int r) const {
-    
+
         if(l == 0) return prod(r-1);
         int ans = 0;
         ans -= __builtin_popcountll(dat[l / 64] & ((u64(1) << (l % 64)) - 1));

@@ -22,7 +22,7 @@ struct divisor_transform {
             if (p->first == x.first) break;
             if (p->first % x.first == 0) p->second += x.second;
         }
-  }
+    }
     template <typename T>
     static void mobius_transform(map<long long, T> &a) {
         for (auto &x : a) for (auto p = rbegin(a); p != rend(a); p++) {

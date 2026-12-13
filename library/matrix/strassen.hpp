@@ -126,7 +126,7 @@ struct Strassen {
                     for (size_t k = first; k < first+16; k += paired ? 2 : 1) {
                         auto lo = _mm256_loadu_si256((const __m256i*)(panel+8*k));
                         auto hi = paired ? _mm256_loadu_si256((const __m256i*)(panel+8*k+8))
-                                         : _mm256_srli_epi64(lo, 32);
+                            : _mm256_srli_epi64(lo, 32);
                         for (int u = 0; u < 4; ++u) {
                             __m256i l, r;
                             if constexpr (paired) {
@@ -167,7 +167,7 @@ struct Strassen {
 #endif
 
     static void multiply(View a, View b, View c, size_t n, size_t p, size_t m,
-                         int32_t* work, int depth, size_t row_unit, decltype(&leaf) kernel) {
+        int32_t* work, int depth, size_t row_unit, decltype(&leaf) kernel) {
         if (!depth) return kernel(a, b, c, n, p, m);
         n /= 2; p /= 2; m /= 2;
         size_t ah = n / row_unit, aw = p * row_unit;
@@ -205,7 +205,7 @@ struct Strassen {
     }
 
     static void run(const vector<vector<T>>& a, const vector<vector<T>>& b,
-                    vector<vector<T>>& c, int depth) {
+        vector<vector<T>>& c, int depth) {
         auto pad = [](size_t x, size_t unit) { return (x + unit - 1) / unit * unit; };
         auto kernel = &leaf;
         bool paired = false;

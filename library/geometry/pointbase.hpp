@@ -72,7 +72,7 @@ int cross_sign(const PointBase<T>& a, const PointBase<T>& b) {
 // 2本の差分ベクトルの外積。引き算で失われた下位桁も加える。
 template <typename T>
 auto difference_cross(const PointBase<T>& a, const PointBase<T>& b,
-                      const PointBase<T>& c, const PointBase<T>& d) {
+    const PointBase<T>& c, const PointBase<T>& d) {
     if constexpr (is_floating_point_v<T>) {
         using P = PointBase<long double>;
         auto error = [](const P& x, const P& y, const P& delta) {
@@ -83,20 +83,20 @@ auto difference_cross(const PointBase<T>& a, const PointBase<T>& b,
         P u = pb - pa, v = pd - pc;
         P ue = error(pb, pa, u), ve = error(pd, pc, v);
         return cross_value(u, v) + cross_value(u, ve)
-             + cross_value(ue, v) + cross_value(ue, ve);
+            + cross_value(ue, v) + cross_value(ue, ve);
     } else {
         return cross(difference(b, a), difference(d, c));
     }
 }
 template <typename T>
 auto line_cross(const PointBase<T>& a, const PointBase<T>& b,
-                const PointBase<T>& p) {
+    const PointBase<T>& p) {
     return difference_cross(a, b, a, p);
 }
 // 頂点の向きは、差分を作るときの丸め誤差も補正して判定する。
 template <typename T>
 int orientation_sign(const PointBase<T>& a, const PointBase<T>& b,
-                     const PointBase<T>& c) {
+    const PointBase<T>& c) {
     auto v = line_cross(a, b, c);
     return v > 0 ? 1 : v < 0 ? -1 : 0;
 }

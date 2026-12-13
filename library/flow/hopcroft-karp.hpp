@@ -105,7 +105,7 @@ private:
                 }
             } else {
                 while (next_left < left_size &&
-                       (match_left[next_left] != -1 || degree_left[next_left] == 0)) ++next_left;
+                    (match_left[next_left] != -1 || degree_left[next_left] == 0)) ++next_left;
                 if (next_left == left_size) break;
                 l = next_left++;
             }

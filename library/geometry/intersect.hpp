@@ -11,7 +11,7 @@ bool intersect(const Segment &s, const Point &p) {
 }
 bool intersect(const Line &l, const Segment &s) {
     return geometry_detail::line_side(l.a, l.b, s.a)
-         * geometry_detail::line_side(l.a, l.b, s.b) <= 0;
+        * geometry_detail::line_side(l.a, l.b, s.b) <= 0;
 }
 bool intersect(const Segment &s,const Line &l) {
     return intersect(l,s);   
@@ -120,7 +120,7 @@ bool intersect(const Ray &r, const Ray &s) {
 namespace geometry_detail {
 // 始点から終点の順に交点を返す。端点を含め、動的確保は行わない。
 pair<int, array<Point, 2>> circle_segment_intersections(const Circle& c,
-                                                       const Segment& s) {
+    const Segment& s) {
     auto [n, ps] = circle_line_intersections(c, s);
     if (s.a == s.b) return {n, ps};
     Point e = (s.b - s.a) / abs(s.b - s.a);

@@ -79,7 +79,7 @@ struct RollingHash {
         return astart + n == aend ? bstart + n == bend ? 0 : 1
             : bstart + n == bend                    ? -1
             : a.data[astart + n] < b.data[bstart + n] ? 1
-                                                : -1;
+            : -1;
     }
     int size() const{return s;}
 };

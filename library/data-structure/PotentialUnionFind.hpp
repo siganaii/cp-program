@@ -62,26 +62,26 @@ struct PotentialUnionFindGroup {
         }
         result.erase(
             remove_if(result.begin(), result.end(),
-                           [&](const vector<int>& v) { return v.empty(); }),
+                [&](const vector<int>& v) { return v.empty(); }),
             result.end());
         return result;
     }
 };
 
 namespace potential_uf_detail {
-    template<class T> T zero() {return T();}
-    // 最小値の反転などで中間値が符号付き整数の範囲を超える場合も扱う。
-    template<class T> T add(T a,const T& b) {
-        if constexpr(is_integral_v<T> && is_signed_v<T>) return T(make_unsigned_t<T>(a) + make_unsigned_t<T>(b));
-        a += b;
-        return a;
-    }
-    template<class T> T neg(const T& a) {
-        if constexpr(is_integral_v<T> && is_signed_v<T>) return T(-make_unsigned_t<T>(a));
-        return -a;
-    }
-    template<class T> T xor_op(const T& a,const T& b) {return a ^ b;}
-    template<class T> T id(const T& a) {return a;}
+template<class T> T zero() {return T();}
+// 最小値の反転などで中間値が符号付き整数の範囲を超える場合も扱う。
+template<class T> T add(T a,const T& b) {
+    if constexpr(is_integral_v<T> && is_signed_v<T>) return T(make_unsigned_t<T>(a) + make_unsigned_t<T>(b));
+    a += b;
+    return a;
+}
+template<class T> T neg(const T& a) {
+    if constexpr(is_integral_v<T> && is_signed_v<T>) return T(-make_unsigned_t<T>(a));
+    return -a;
+}
+template<class T> T xor_op(const T& a,const T& b) {return a ^ b;}
+template<class T> T id(const T& a) {return a;}
 }
 
 /// 加算群。diff(x,y) は A[x] - A[y]。整数型の演算結果は型のビット幅に丸める。

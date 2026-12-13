@@ -21,8 +21,8 @@ class DynamicBitset {
     }
     template <class F>
     static void combine_words(word_type *__restrict dst,
-                              const word_type *__restrict src,
-                              std::size_t count, F operation) {
+        const word_type *__restrict src,
+        std::size_t count, F operation) {
         const std::size_t blocks = count / 4;
         // 4 ワードずつ処理し、固定幅の SIMD 演算に変換しやすくする。
 #if defined(__GNUC__) && !defined(__clang__)

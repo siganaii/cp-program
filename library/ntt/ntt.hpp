@@ -49,7 +49,7 @@ struct NTT{
     void fft4(vector<mint>& a, int k) { transform<false>(a, k); }
     void ifft4(vector<mint>& a, int k) { transform<true>(a, k); }
 
- private:
+private:
     template <class M, class = void>
     struct FactorType { using type = M; };
     template <class M>
@@ -69,7 +69,7 @@ struct NTT{
     template <bool inverse, bool normalize = false, class Factor>
     static void first4(mint* a, int v, Factor imag, Fixed scale = Fixed(1)) {
         int d = inverse ? v : 2*v, e = 3*v - d;
-        #pragma GCC ivdep
+#pragma GCC ivdep
         for (int i = 0; i < v; ++i) {
             mint x = a[i], y = a[i+d], z = a[i+e], t = a[i+3*v];
             mint p = x + y, q = z + t, r = x - y, u = (z - t) * imag;
@@ -99,7 +99,7 @@ struct NTT{
                 const Factor w1(w), w2(ww), w3(w * (inverse ? roots[1] : ww));
                 int start = g * v;
                 auto apply = [&](mint* f) {
-                    #pragma GCC ivdep
+#pragma GCC ivdep
                     for (int j = 0; j < len; ++j) {
                         int i = start + j;
                         mint x = f[i], y = f[i+v], z = f[i+2*v], t = f[i+3*v];
@@ -140,14 +140,14 @@ struct NTT{
             if (pos) root *= dw[__builtin_ctz(pos) - 2];
             mint h = root * dw[1];
             mint weights[4] = {root, -root, h, -h};
-            #pragma GCC ivdep
+#pragma GCC ivdep
             for (int j = 0; j < 4; ++j) {
                 int i = pos + j*4;
                 mint w = weights[j];
                 if constexpr (is_same_v<mint, LazyMontgomeryModInt<mod>>) {
                     auto center = [](mint x) { return int32_t(x.a) - int32_t(mod); };
                     int32_t a[] = {center(s[i+1]*w), center(s[i+2]*w), center(s[i+3]*w),
-                                   center(s[i]), center(s[i+1]), center(s[i+2]), center(s[i+3])};
+                        center(s[i]), center(s[i+1]), center(s[i+2]), center(s[i+3])};
                     int32_t b[] = {center(t[i]), center(t[i+1]), center(t[i+2]), center(t[i+3])};
                     for (int k = 0; k < 4; ++k) {
                         int64_t sum = 0;
@@ -173,7 +173,7 @@ struct NTT{
     }
 
 #pragma GCC pop_options
- public:
+public:
     // ntt と intt の入力長は 0 または 2^k（0 <= k <= level）。intt は正規化済みの逆変換。
     void ntt(vector<mint> &a) {
         if((int)a.size() <= 1) return;

@@ -24,7 +24,7 @@ bool is_convex(const vector<PointBase<T>>& p) {
 // sorted=true は XY が辞書順にソート済みであることを要求する。
 template <typename T, bool allow_180 = false>
 vector<int> convex_hull(const vector<PointBase<T>>& XY,
-                        string mode = "full", bool sorted = false) {
+    string mode = "full", bool sorted = false) {
     assert(mode == "full" || mode == "lower" || mode == "upper");
     vector<int> I(XY.size());
     iota(I.begin(), I.end(), 0);
@@ -84,7 +84,7 @@ vector<int> convex_hull(const vector<PointBase<T>>& XY,
 
 template <typename T, bool allow_180 = false>
 vector<int> convex_hull(const vector<pair<T, T>>& XY,
-                        string mode = "full", bool sorted = false) {
+    string mode = "full", bool sorted = false) {
     vector<PointBase<T>> points;
     points.reserve(XY.size());
     for (auto [x, y] : XY) points.emplace_back(x, y);
@@ -167,7 +167,7 @@ void merge_segments(vector<Segment>& segs) {
             group.push_back(S[j]);
         }
         sort(group.begin(), group.end(), [](const Segment& a,
-                                            const Segment& b) {
+            const Segment& b) {
             return a.a != b.a ? a.a < b.a : a.b < b.b;
         });
         Segment cur = group[0];
@@ -205,7 +205,7 @@ void merge_segments(vector<Segment>& segs) {
 // 通常はN本の線分とP個の既存点に対して O((N^2 + NP + P) log(N + P + 2))。
 // 近接する別頂点や重なる線分がある場合は、従来の全点判定が最大 O(N(N^2 + P)) 加わる。
 vector<vector<int>> segment_arrangement(vector<Segment>& segs,
-                                         vector<Point>& ps) {
+    vector<Point>& ps) {
     int N = segs.size();
     vector<vector<Point>> on(N);
     vector<bool> overlapping(N);
@@ -438,7 +438,7 @@ pair<int, int> closest_pair(const vector<PointBase<T>>& ps) {
         self(self, left, mid);
         self(self, mid, right);
         merge(order.begin() + left, order.begin() + mid, order.begin() + mid,
-              order.begin() + right, buf.begin(), compare_y);
+            order.begin() + right, buf.begin(), compare_y);
         copy_n(buf.begin(), right - left, order.begin() + left);
 
         // マージ用バッファを、分割線に近い点の添字の記録にも使う。

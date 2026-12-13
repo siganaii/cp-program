@@ -8,8 +8,8 @@ Matrix<mint> inverse_matrix(const Matrix<mint> & a) {
 
     Matrix<mint> m(N,2 * N);
     for (int i = 0; i < N; i++) {
-		copy(begin(a[i]), end(a[i]), begin(m[i]));
-		m[i][N + i] = 1;
+        copy(begin(a[i]), end(a[i]), begin(m[i]));
+        m[i][N + i] = 1;
     }
 
     auto [rank, det] = GaussElimination(m, N, true);
@@ -17,9 +17,9 @@ Matrix<mint> inverse_matrix(const Matrix<mint> & a) {
 
     Matrix<mint> b(N);
     for (int i = 0; i < N; i++) {
-		for(int j = 0; j < N; j++) {
-			b[i][j] = m[i][j+N];
-		}
+        for(int j = 0; j < N; j++) {
+            b[i][j] = m[i][j+N];
+        }
     }
     return b;
 }

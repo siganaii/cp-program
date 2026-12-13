@@ -1,141 +1,141 @@
 #pragma once
 namespace inner {
-    using i64 = long long;
-    using u64 = unsigned long long;
-    using u128 = __uint128_t;
-    template <int BASE_NUM = 2>
-    struct Hash: array<u64, BASE_NUM> {
-        using array<u64, BASE_NUM>::operator[];
-        static constexpr int n = BASE_NUM;
+using i64 = long long;
+using u64 = unsigned long long;
+using u128 = __uint128_t;
+template <int BASE_NUM = 2>
+struct Hash: array<u64, BASE_NUM> {
+    using array<u64, BASE_NUM>::operator[];
+    static constexpr int n = BASE_NUM;
 
-        Hash():array<u64, BASE_NUM>() {}
+    Hash():array<u64, BASE_NUM>() {}
 
-        static constexpr u64 md = (1ull << 61) - 1;
+    static constexpr u64 md = (1ull << 61) - 1;
 
-        constexpr static Hash set(const i64 &a) {
-            Hash res;
-            fill(begin(res),end(res),cast(a));
-            return res;
-        }
+    constexpr static Hash set(const i64 &a) {
+        Hash res;
+        fill(begin(res),end(res),cast(a));
+        return res;
+    }
 
-        Hash &operator+=(const Hash &r) {
-            for(int i = 0;i < n; i++) {
-                if(((*this)[i] += r[i]) >= md) (*this)[i] -= md;
-            }
-            return *this;
+    Hash &operator+=(const Hash &r) {
+        for(int i = 0;i < n; i++) {
+            if(((*this)[i] += r[i]) >= md) (*this)[i] -= md;
         }
-        Hash &operator+=(const i64 &r) {
-            u64 s = cast(r);
-            for (int i = 0; i < n; i++) {
-                if (((*this)[i] += s) >= md) (*this)[i] -= md;
-            }
-            return *this;
+        return *this;
+    }
+    Hash &operator+=(const i64 &r) {
+        u64 s = cast(r);
+        for (int i = 0; i < n; i++) {
+            if (((*this)[i] += s) >= md) (*this)[i] -= md;
         }
-        Hash &operator-=(const Hash &r) {
-            for (int i = 0; i < n; i++) {
-                if (((*this)[i] += md - r[i]) >= md) (*this)[i] -= md;
-            }
-            return *this;
+        return *this;
+    }
+    Hash &operator-=(const Hash &r) {
+        for (int i = 0; i < n; i++) {
+            if (((*this)[i] += md - r[i]) >= md) (*this)[i] -= md;
         }
-        Hash &operator-=(const i64 &r) {
-            u64 s = cast(r);
-            for (int i = 0; i < n; i++) {
-                if (((*this)[i] += md - s) >= md) (*this)[i] -= md;
-            }
-            return *this;
+        return *this;
+    }
+    Hash &operator-=(const i64 &r) {
+        u64 s = cast(r);
+        for (int i = 0; i < n; i++) {
+            if (((*this)[i] += md - s) >= md) (*this)[i] -= md;
         }
-        Hash &operator*=(const Hash &r) {
-            for (int i = 0; i < n; i++) {
-                (*this)[i] = modmul((*this)[i], r[i]);
-            }
-            return *this;
+        return *this;
+    }
+    Hash &operator*=(const Hash &r) {
+        for (int i = 0; i < n; i++) {
+            (*this)[i] = modmul((*this)[i], r[i]);
         }
-        Hash &operator*=(const i64 &r) {
-            u64 s = cast(r);
-            for (int i = 0; i < n; i++) {
-                (*this)[i] = modmul((*this)[i], s);
-            }
-            return *this;
+        return *this;
+    }
+    Hash &operator*=(const i64 &r) {
+        u64 s = cast(r);
+        for (int i = 0; i < n; i++) {
+            (*this)[i] = modmul((*this)[i], s);
         }
+        return *this;
+    }
 
-        Hash operator+(const Hash &r) const { return Hash(*this) += r; }
-        Hash operator+(const i64 &r) const { return Hash(*this) += r; }
-        Hash operator-(const Hash &r) const { return Hash(*this) -= r; }
-        Hash operator-(const i64 &r) const { return Hash(*this) -= r; }
-        Hash operator*(const Hash &r) const { return Hash(*this) *= r; }
-        Hash operator*(const i64 &r) const { return Hash(*this) *= r; }
-        Hash operator-() const {
-            Hash res;
-            for (int i = 0; i < n; i++) {
-                res[i] = (*this)[i] == 0 ? 0 : md - (*this)[i];
-            }
-            return res;
+    Hash operator+(const Hash &r) const { return Hash(*this) += r; }
+    Hash operator+(const i64 &r) const { return Hash(*this) += r; }
+    Hash operator-(const Hash &r) const { return Hash(*this) -= r; }
+    Hash operator-(const i64 &r) const { return Hash(*this) -= r; }
+    Hash operator*(const Hash &r) const { return Hash(*this) *= r; }
+    Hash operator*(const i64 &r) const { return Hash(*this) *= r; }
+    Hash operator-() const {
+        Hash res;
+        for (int i = 0; i < n; i++) {
+            res[i] = (*this)[i] == 0 ? 0 : md - (*this)[i];
         }
-        friend Hash pfma(const Hash &a, const Hash &b, const Hash &c) {
-            Hash res;
-            for (int i = 0; i < n; i++) {
-                res[i] = modfma(a[i], b[i], c[i]);
-            }
-            return res;
+        return res;
+    }
+    friend Hash pfma(const Hash &a, const Hash &b, const Hash &c) {
+        Hash res;
+        for (int i = 0; i < n; i++) {
+            res[i] = modfma(a[i], b[i], c[i]);
         }
-        // a * b + c (mod p)
-        friend Hash pfma(const Hash &a, const Hash &b, const i64 &c) {
-            Hash res;
-            u64 s = cast(c);
-            for (int i = 0; i < n; i++) {
-                res[i] = modfma(a[i], b[i], s);
-            }
-            return res;
+        return res;
+    }
+    // a * b + c (mod p)
+    friend Hash pfma(const Hash &a, const Hash &b, const i64 &c) {
+        Hash res;
+        u64 s = cast(c);
+        for (int i = 0; i < n; i++) {
+            res[i] = modfma(a[i], b[i], s);
         }
-        Hash pow(long long e) const {
-            Hash a{*this}, res{Hash::set(1)};
-            for (; e; a *= a, e >>= 1) {
-                if (e & 1) res *= a;
-            }
-            return res;
+        return res;
+    }
+    Hash pow(long long e) const {
+        Hash a{*this}, res{Hash::set(1)};
+        for (; e; a *= a, e >>= 1) {
+            if (e & 1) res *= a;
         }
-        static Hash get_basis() {
-            static auto rand_time =
+        return res;
+    }
+    static Hash get_basis() {
+        static auto rand_time =
             chrono::duration_cast<chrono::nanoseconds>(
-            chrono::high_resolution_clock::now().time_since_epoch())
-            .count();
-            static mt19937_64 rng(rand_time);
-            Hash h;
-            for (int i = 0; i < n; i++) {
-                while (isPrimitive(h[i] = rng() % (md - 1) + 1) == false);
-            }
-            return h;
+                chrono::high_resolution_clock::now().time_since_epoch())
+                .count();
+        static mt19937_64 rng(rand_time);
+        Hash h;
+        for (int i = 0; i < n; i++) {
+            while (isPrimitive(h[i] = rng() % (md - 1) + 1) == false);
         }
+        return h;
+    }
 
-    private:
-        static u64 modpow(u64 a, u64 b) {
-            u64 r = 1;
-            for (a %= md; b; a = modmul(a, a), b >>= 1) {
-                if (b & 1) r = modmul(r, a);
-            }
-            return r;
+private:
+    static u64 modpow(u64 a, u64 b) {
+        u64 r = 1;
+        for (a %= md; b; a = modmul(a, a), b >>= 1) {
+            if (b & 1) r = modmul(r, a);
         }
-        static bool isPrimitive(u64 x) {
-            constexpr u64 factors[] = {2, 3, 5, 7, 11, 13, 31, 41, 61, 151, 331, 1321};
-            for (u64 d : factors) {
-                if (modpow(x, (md - 1) / d) <= 1) return false;
-            }
-            return true;
+        return r;
+    }
+    static bool isPrimitive(u64 x) {
+        constexpr u64 factors[] = {2, 3, 5, 7, 11, 13, 31, 41, 61, 151, 331, 1321};
+        for (u64 d : factors) {
+            if (modpow(x, (md - 1) / d) <= 1) return false;
         }
-        static inline constexpr u64 cast(const long long &a) {
-            // 符号付きの剰余を取り、最小値も含めて [0, md) に正規化する。
-            i64 r = a % static_cast<i64>(md);
-            return r < 0 ? r + static_cast<i64>(md) : r;
-        }
-        static inline constexpr u64 modmul(const u64 &a, const u64 &b) {
-            u128 ret = u128(a) * b;
-            ret = (ret & md) + (ret >> 61);
-            return ret >= md ? ret - md : ret;
-        }
-        static inline constexpr u64 modfma(const u64 &a, const u64 &b, const u64 &c) {
-            u128 ret = u128(a) * b + c;
-            ret = (ret & md) + (ret >> 61);
-            return ret >= md ? ret - md : ret;
-        }
-    };
+        return true;
+    }
+    static inline constexpr u64 cast(const long long &a) {
+        // 符号付きの剰余を取り、最小値も含めて [0, md) に正規化する。
+        i64 r = a % static_cast<i64>(md);
+        return r < 0 ? r + static_cast<i64>(md) : r;
+    }
+    static inline constexpr u64 modmul(const u64 &a, const u64 &b) {
+        u128 ret = u128(a) * b;
+        ret = (ret & md) + (ret >> 61);
+        return ret >= md ? ret - md : ret;
+    }
+    static inline constexpr u64 modfma(const u64 &a, const u64 &b, const u64 &c) {
+        u128 ret = u128(a) * b + c;
+        ret = (ret & md) + (ret >> 61);
+        return ret >= md ? ret - md : ret;
+    }
+};
 }

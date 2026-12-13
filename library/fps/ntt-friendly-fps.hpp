@@ -3,7 +3,7 @@
 #include "library/fps/formal-power-series.hpp"
 template <typename mint>
 void FormalPowerSeries<mint>::set_fft() {
-  if (!ntt_ptr) ntt_ptr = new NTT<mint>;
+    if (!ntt_ptr) ntt_ptr = new NTT<mint>;
 }
 template <typename mint>
 FormalPowerSeries<mint>& FormalPowerSeries<mint>::operator*=(const FormalPowerSeries<mint>& r) {

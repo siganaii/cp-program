@@ -22,9 +22,9 @@ struct SplayTreeBase {
                 Ptr r = q->p;
                 push(r), push(q), push(t);
                 if (pos(q) == pos(t))
-                rot(q), rot(t);
+                    rot(q), rot(t);
                 else
-                rot(t), rot(t);
+                    rot(t), rot(t);
             }
         }
     }
@@ -90,7 +90,7 @@ struct SplayTreeBase {
         t = merge(x.first, y.second);
     }
     virtual Ptr update(Ptr t) = 0;
-    protected:
+protected:
     inline int count(Ptr t) const { return t ? t->cnt : 0; }
     virtual void push(Ptr t) = 0;
     Ptr build(const vector<Ptr> &v) { return build(0, v.size(), v); }

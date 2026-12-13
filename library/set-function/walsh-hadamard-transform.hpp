@@ -20,7 +20,7 @@ void walsh_hadamard_transform(vector<T>& f, bool inverse = false) {
     if (inverse) {
         // GCCの標準モードでも拡張整数型を整数として扱う。
         if constexpr (is_integral<T>::value || is_same<T, __int128_t>::value ||
-                      is_same<T, __uint128_t>::value) {
+            is_same<T, __uint128_t>::value) {
             for (auto& x : f) x /= n;
         } 
         else {

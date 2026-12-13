@@ -72,7 +72,7 @@ struct F2_Matrix {
         }
         return C;
     }
-  // [0, wr) の範囲で掃き出し, rank を返す
+    // [0, wr) の範囲で掃き出し, rank を返す
     int sweep(int wr = -1) {
         if (wr == -1) wr = W;
         int t = 0;

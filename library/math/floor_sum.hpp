@@ -1,8 +1,8 @@
 #pragma once
 unsigned long long floor_sum_unsigned(unsigned long long n,
-                                      unsigned long long m,
-                                      unsigned long long a,
-                                      unsigned long long b) {
+    unsigned long long m,
+    unsigned long long a,
+    unsigned long long b) {
     unsigned long long ans = 0;
     while (true) {
         if (a >= m) {

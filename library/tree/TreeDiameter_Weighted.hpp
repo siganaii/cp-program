@@ -3,7 +3,7 @@
 // 辺の重みは非負で、経路の重みの和が T に収まることを前提とする。
 template<typename T>
 struct TreeDiameter_Weighted {
-    private:
+private:
     Wgraph<T> &g;
     vector<int> to;
     pair<T,int> dfs(int cur,int par) {
@@ -23,7 +23,7 @@ struct TreeDiameter_Weighted {
         }
         return ret;
     }
-    public:
+public:
     vector<int> path;
     T distance;
     TreeDiameter_Weighted(Wgraph<T> &_g):g(_g){build();}

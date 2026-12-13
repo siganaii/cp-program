@@ -1,7 +1,7 @@
 #pragma once
 template <typename G>
 struct TreeDiameter_Unweighted {
-    private:
+private:
     G &g;
     vector<int> to;
     pair<int,int> dfs(int cur,int par) {
@@ -21,7 +21,7 @@ struct TreeDiameter_Unweighted {
         }
         return ret;
     }
-    public:
+public:
     vector<int> path;
     int distance;
     TreeDiameter_Unweighted(G &_g):g(_g){build();}

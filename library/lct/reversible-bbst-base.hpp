@@ -32,14 +32,14 @@ struct ReversibleBBST : Tree {
         if (t->r) t->cnt += t->r->cnt, t->SUM = f(t->SUM, t->r->SUM);
         return t;
     }
-    protected:
+protected:
     inline T SUM(const Ptr t) { return t ? t->SUM : T(); }
     void push(Ptr t) override {
         if (!t) return;
         if (t->rev) {
-        if (t->l) toggle(t->l);
-        if (t->r) toggle(t->r);
-        t->rev = false;
+            if (t->l) toggle(t->l);
+            if (t->r) toggle(t->r);
+            t->rev = false;
         }
     }
 };
