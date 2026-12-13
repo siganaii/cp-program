@@ -2,6 +2,14 @@
 #include <cmath>
 #include <type_traits>
 #include "library/matrix/elimination-utils.hpp"
+
+namespace matrix_internal {
+// matrix-fast.hpp で特殊化する。false なら通常の積を使う。
+template<class M> struct FastProduct {
+    static bool run(const M&, const M&, M&) { return false; }
+};
+}
+
 template <class T>
 struct Matrix {
     vector<vector<T>> A;
@@ -32,18 +40,22 @@ struct Matrix {
         for (int i = 0; i < n; i++) for (int j = 0; j < m; j++) (*this)[i][j] -= B[i][j];
         return (*this);
     }
-    Matrix &operator*=(const Matrix &B) {
+    /// W() == B.H() が必要。0 行・0 列の行列にも対応する。
+    Matrix operator*(const Matrix &B) const {
         int n = H(), m = B.W(), p = W();
         assert(p == B.H());
-        vector<vector<T>> C(n, vector<T>(m, T{}));
+        Matrix C(n, m);
+        if (matrix_internal::FastProduct<Matrix>::run(*this, B, C)) return C;
         for (int i = 0; i < n; i++) {
             for (int k = 0; k < p; k++) {
                 if((*this)[i][k] == 0) continue;
                 for (int j = 0; j < m; j++) C[i][j] += (*this)[i][k] * B[k][j];
             }
         }
-        A.swap(C);
-        empty_width = m;
+        return C;
+    }
+    Matrix &operator*=(const Matrix &B) {
+        *this = *this * B;
         return (*this);
     }
     Matrix &operator^=(long long k) {
@@ -60,7 +72,6 @@ struct Matrix {
     }
     Matrix operator+(const Matrix &B) const { Matrix ret(*this); ret += B; return ret; }
     Matrix operator-(const Matrix &B) const { Matrix ret(*this); ret -= B; return ret; }
-    Matrix operator*(const Matrix &B) const { Matrix ret(*this); ret *= B; return ret; }
     Matrix operator^(const long long k) const { Matrix ret(*this); ret ^= k; return ret; }
     bool operator==(const Matrix &B) const {
         if (H() != B.H() || W() != B.W()) return false;
