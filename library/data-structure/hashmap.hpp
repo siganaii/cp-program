@@ -30,8 +30,10 @@ private:
     template <class T>
     static u64 hash_key(const T& key) {
         if constexpr (numeric_limits<T>::is_integer) {
-            if constexpr (sizeof(T) <= 8) return (u64(key) ^ r) * MULTIPLIER;
-            else return mix(u64(key) + mix(u64(key >> 64) + r));
+            if constexpr (sizeof(T) <= 8) {
+                __uint128_t x = __uint128_t(u64(key) ^ r) * MULTIPLIER;
+                return u64(x) ^ u64(x >> 64);
+            } else return mix(u64(key) + mix(u64(key >> 64) + r));
         } else {
             static_assert(is_integral_v<typename T::value_type>);
             u64 h = r ^ 0x9e3779b97f4a7c15ULL;
@@ -46,8 +48,8 @@ private:
 
     static constexpr u64 ONES = 0x0101010101010101ULL, HIGH = ONES << 7;
     size_t home(u64 h) const { return (h >> shift) & ~size_t(7); }
-    static uint8_t tag(u64 h) { return uint8_t((h ^ (h >> 32)) | 128); }
-    static uint8_t overflow_bit(u64 h) { return 1 << ((h >> 39) & 7); }
+    static uint8_t tag(u64 h) { return uint8_t(h | 128); }
+    static uint8_t overflow_bit(u64 h) { return 1 << ((h >> 7) & 7); }
     u64 group(size_t pos) const {
         u64 word;
         memcpy(&word, ctrl.data() + pos, 8);
