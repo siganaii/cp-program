@@ -182,17 +182,18 @@ struct FastProduct<Matrix<LazyMontgomeryModInt<mod>>> {
                 uint64_t sum[8] = {};
                 // 左は 2*mod 未満、右は mod 未満。4 項の和は limit 未満で、2*limit < 2^64。
                 size_t k = 0;
-                for (; k < p % 4; ++k)
-                    for (size_t q = 0; q < 8; ++q)
-                        sum[q] += uint64_t(row[k].a) * panel[8 * k + q];
-                for (; k < p; k += 4) {
+                for (; k + 4 <= p; k += 4) {
                     for (size_t t = k; t < k + 4; ++t)
                         for (size_t q = 0; q < 8; ++q)
                             sum[q] += uint64_t(row[t].a) * panel[8 * t + q];
                     for (auto& x : sum) if (x >= limit) x -= limit;
                 }
+                // GCC 15 の AVX2 自動ベクトル化で列順が崩れるため、端数は最後に列ごとに足す。
                 for (size_t q = 0; q < len; ++q) {
-                    uint32_t v = T::reduce(sum[q]);
+                    uint64_t x = sum[q];
+                    for (size_t t = k; t < p; ++t)
+                        x += uint64_t(row[t].a) * panel[8 * t + q];
+                    uint32_t v = T::reduce(x >= limit ? x - limit : x);
                     c[i][j + q].a = v >= 2 * mod ? v - 2 * mod : v;
                 }
             }
