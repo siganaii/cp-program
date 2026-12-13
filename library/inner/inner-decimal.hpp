@@ -12,11 +12,21 @@ inline uint64_t load_eight(const char* p) {
     return digits;
 }
 
-inline bool eight_digits(uint64_t digits) {
-    // 8 バイトそれぞれが ASCII の '0' から '9' に入るか判定する。
+// 下位 8k ビットが 0 なら先頭 k バイトはすべて数字（k = 1..8）。
+inline uint64_t non_digit_mask(uint64_t digits) {
     // '9' に 0x46 を足すと 0x7f になり、'0' は 0x30。
-    return (((digits + 0x4646464646464646ULL) | (digits - 0x3030303030303030ULL))
-            & 0x8080808080808080ULL) == 0;
+    return ((digits + 0x4646464646464646ULL) | (digits - 0x3030303030303030ULL))
+           & 0x8080808080808080ULL;
+}
+
+inline bool eight_digits(uint64_t digits) {
+    return non_digit_mask(digits) == 0;
+}
+
+inline uint32_t parse_four(uint32_t digits) {
+    digits ^= 0x30303030U;
+    digits = (digits * 10 + (digits >> 8)) & 0x00ff00ffU;
+    return (digits * 100 + (digits >> 16)) & 0xffffU;
 }
 
 inline uint32_t parse_eight(uint64_t digits) {

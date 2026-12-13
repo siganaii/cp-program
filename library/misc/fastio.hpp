@@ -95,7 +95,14 @@ bool read(T& value) {
         const char* last = p + digits;
         for (int i = 0; i < digits / 8; ++i) {
             uint64_t block = inner::load_eight(p);
-            if (!inner::eight_digits(block)) break;
+            uint64_t mask = inner::non_digit_mask(block);
+            if (mask) {
+                if (uint32_t(mask) == 0) {
+                    magnitude = magnitude * 10000 + inner::parse_four(uint32_t(block));
+                    p += 4;
+                }
+                break;
+            }
             magnitude = magnitude * 100000000 + inner::parse_eight(block);
             p += 8;
         }
