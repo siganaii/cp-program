@@ -6,7 +6,7 @@ struct FenwickTree_01 {
     vector<u64> dat;
     FenwickTree<int> bit;
     FenwickTree_01() {}
-    FenwickTree_01(int n) { build(n); }
+    FenwickTree_01(int m) { build(m); }
     void build(int m) {
         N = m;
         n = N / 64 + 1;
