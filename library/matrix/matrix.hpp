@@ -4,7 +4,6 @@
 #include "library/matrix/elimination-utils.hpp"
 
 namespace matrix_internal {
-// matrix-fast.hpp で特殊化する。false なら通常の積を使う。
 template<class M> struct FastProduct {
     static bool run(const M&, const M&, M&) { return false; }
 };
@@ -41,6 +40,7 @@ struct Matrix {
         return (*this);
     }
     /// W() == B.H() が必要。0 行・0 列の行列にも対応する。
+    /// LazyMontgomeryModInt の密行列では内側の次元に比例する作業領域を使う。
     Matrix operator*(const Matrix &B) const {
         int n = H(), m = B.W(), p = W();
         assert(p == B.H());
@@ -141,3 +141,63 @@ struct Matrix {
         return ret;
     }
 };
+
+template<uint32_t> struct LazyMontgomeryModInt;
+namespace matrix_internal {
+// matrix-fast.hpp を読み込んだ場合のみ、大きな密行列で Strassen 法を使う。
+template<class M> struct LargeProduct {
+    static bool run(const M&, const M&, M&) { return false; }
+};
+
+template<uint32_t mod>
+struct FastProduct<Matrix<LazyMontgomeryModInt<mod>>> {
+    using T = LazyMontgomeryModInt<mod>;
+    using M = Matrix<T>;
+#if defined(__GNUC__) && !defined(__clang__)
+    __attribute__((optimize("O3")))
+#endif
+    static bool run(const M& a, const M& b, M& c) {
+        size_t n = a.H(), p = a.W(), m = b.W();
+        if (min({n, p, m}) < 8) return false;
+        // 左辺の非零要素が 1/4 未満なら零を飛ばす通常の積を使う。
+        size_t need = (n * p + 3) / 4, count = 0;
+        for (const auto& row : a.A) {
+            for (const auto& x : row) count += x != T();
+            if (count >= need) break;
+        }
+        if (count < need) return false;
+        if (LargeProduct<M>::run(a, b, c)) return true;
+
+        constexpr uint64_t limit = uint64_t(mod) << 33;
+        vector<uint32_t> panel(p * 8);
+        for (size_t j = 0; j < m; j += 8) {
+            size_t len = min(size_t(8), m - j);
+            for (size_t k = 0; k < p; ++k)
+                for (size_t q = 0; q < len; ++q) {
+                    uint32_t v = b[k][j + q].a;
+                    panel[8 * k + q] = v >= mod ? v - mod : v;
+                }
+            for (size_t i = 0; i < n; ++i) {
+                const T* row = a[i].data();
+                uint64_t sum[8] = {};
+                // 左は 2*mod 未満、右は mod 未満。4 項の和は limit 未満で、2*limit < 2^64。
+                size_t k = 0;
+                for (; k < p % 4; ++k)
+                    for (size_t q = 0; q < 8; ++q)
+                        sum[q] += uint64_t(row[k].a) * panel[8 * k + q];
+                for (; k < p; k += 4) {
+                    for (size_t t = k; t < k + 4; ++t)
+                        for (size_t q = 0; q < 8; ++q)
+                            sum[q] += uint64_t(row[t].a) * panel[8 * t + q];
+                    for (auto& x : sum) if (x >= limit) x -= limit;
+                }
+                for (size_t q = 0; q < len; ++q) {
+                    uint32_t v = T::reduce(sum[q]);
+                    c[i][j + q].a = v >= 2 * mod ? v - 2 * mod : v;
+                }
+            }
+        }
+        return true;
+    }
+};
+}
