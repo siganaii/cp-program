@@ -1,7 +1,6 @@
 #pragma once
 #include "library/graph/graph-template.hpp"
 
-// https://lorent-kyopro.hatenablog.com/entry/2020/07/24/170656
 // 点 v (0 <= v < n) または半開区間 {l, r} (0 <= l <= r <= n) の間に
 // 全対全の有向辺を追加する。片方が空区間なら何もしない。
 // RangeToRange<long long> g(n); g.add_edge({l, r}, v, w); auto d = dijkstra(g.graph(), s);
