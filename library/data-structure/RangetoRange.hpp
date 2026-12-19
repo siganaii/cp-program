@@ -1,54 +1,84 @@
+#pragma once
+#include "library/graph/graph-template.hpp"
+
 // https://lorent-kyopro.hatenablog.com/entry/2020/07/24/170656
-//BEGIN CUT HERE
-//3*n+query個の点が必要
-struct RangeToRange{
-    const int n;
-    int ptr;
-    RangeToRange(int n):n(n),ptr(3*n){}
+// 点 v (0 <= v < n) または半開区間 {l, r} (0 <= l <= r <= n) の間に
+// 全対全の有向辺を追加する。片方が空区間なら何もしない。
+// RangeToRange<long long> g(n); g.add_edge({l, r}, v, w); auto d = dijkstra(g.graph(), s);
+// RangeToRange<> g(n); g.add_edge(u, {l, r}); SCC scc(g.graph());
+// 重みなし版は到達可能性を保つ。辺数での最短距離には重み付き版で重み 1 を指定する。
+// 初期化 O(n)。点→点は償却 O(1)、区間を含む追加は償却 O(log n)。
+template<class T = void>
+class RangeToRange {
+public:
+    struct Range {
+        int l, r;
+        Range(int v) : l(v), r(v + 1) {}
+        Range(int l, int r) : l(l), r(r) {}
+        Range(pair<int, int> p) : Range(p.first, p.second) {}
+    };
 
-    // (0n, 2n) : top segtree (to)
-    // (2n, 4n) : bottom segtree (from)
+private:
+    using Graph = conditional_t<is_void_v<T>, Ugraph, Wgraph<T>>;
+    using Cost = conditional_t<is_void_v<T>, int, T>;
+    int n;
+    Graph g;
 
-    // map [3n, 4n) -> [n, 2n)
-    template<typename F>
-    void add_edge(int u,int v,F f){
-        if(3*n<=u and u<4*n) u-=2*n;
-        f(u,v);
+    // 葉は元の頂点を共有し、内部頂点は上向きと下向きに分ける。
+    int up(int i) const { return i >= n ? i - n : 2 * n + i - 2; }
+    int down(int i) const { return i >= n ? i - n : n + i - 1; }
+
+    void link(int u, int v, Cost w = 0) {
+        if constexpr (is_void_v<T>) g[u].push_back(v);
+        else g[u].emplace_back(u, v, w);
     }
 
-    template<typename F>
-    void init(F f){
-        for(int i=1;i<n;i++){
-            int l=(i<<1)|0;
-            int r=(i<<1)|1;
-            add_edge(0*n+i,0*n+l,f);
-            add_edge(0*n+i,0*n+r,f);
-            add_edge(2*n+l,2*n+i,f);
-            add_edge(2*n+r,2*n+i,f);
+    template<class F>
+    void cover(Range a, F f) const {
+        for (int l = a.l + n, r = a.r + n; l < r; l >>= 1, r >>= 1) {
+            if (l & 1) f(l++);
+            if (r & 1) f(--r);
         }
     }
-    // u -> [l2, r2)
-    template<typename F>
-    void add_edge(int u,int l2,int r2,F f) {
-        for(l2+=n,r2+=n;l2<r2;l2>>=1,r2>>=1){
-            if(l2&1) f(u+n,l2++);
-            if(r2&1) f(u+n,--r2);
+
+    void add(Range from, Range to, Cost w) {
+        assert(0 <= from.l && from.l <= from.r && from.r <= n);
+        assert(0 <= to.l && to.l <= to.r && to.r <= n);
+        if (from.l == from.r || to.l == to.r) return;
+        if (from.r - from.l == 1) {
+            cover(to, [&](int i) { link(from.l, down(i), w); });
+        } else if (to.r - to.l == 1) {
+            cover(from, [&](int i) { link(up(i), to.l, w); });
+        } else {
+            int v = size();
+            g.emplace_back();
+            cover(from, [&](int i) { link(up(i), v); });
+            cover(to, [&](int i) { link(v, down(i), w); });
         }
     }
-    // [l1, r1) -> [l2, r2)
-    template<typename F,typename G>
-    void add_edge(int l1,int r1,int l2,int r2,F f,G g){
-        int k=ptr++;
-        // debug(k);
-        for(l1+=n,r1+=n;l1<r1;l1>>=1,r1>>=1){
-            if(l1&1) add_edge(2*n+(l1++),k,f);
-            if(r1&1) add_edge(2*n+(--r1),k,f);
-        }
-        for(l2+=n,r2+=n;l2<r2;l2>>=1,r2>>=1){
-            if(l2&1) g(k,l2++);
-            if(r2&1) g(k,--r2);
+
+public:
+    // n >= 0。補助頂点を含む頂点数は int に収まること。
+    explicit RangeToRange(int n) : n(n) {
+        assert(n >= 0);
+        g.resize(n == 0 ? 0 : n + 2 * (n - 1));
+        for (int i = 1; i < n; ++i) {
+            for (int j : {2 * i, 2 * i + 1}) {
+                link(up(j), up(i));
+                link(down(i), down(j));
+            }
         }
     }
-    int idx(int v)const{return 1*n+v;}
-    size_t size()const{return ptr;}
+
+    void add_edge(Range from, Range to) requires is_void_v<T> {
+        add(from, to, 0);
+    }
+    void add_edge(Range from, Range to, Cost w) requires (!is_void_v<T>) {
+        add(from, to, w);
+    }
+
+    // 元の頂点は [0, n)、補助頂点は [n, size())。重み付き版の内部辺は重み 0。
+    int size() const { return (int)g.size(); }
+    Graph& graph() { return g; }
+    const Graph& graph() const { return g; }
 };
