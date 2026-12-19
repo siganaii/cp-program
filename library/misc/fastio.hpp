@@ -72,8 +72,8 @@ template <typename T>
 using magnitude_type = conditional_t<(sizeof(T) > sizeof(unsigned long long)),
     __uint128_t, unsigned long long>;
 
-template <typename T, enable_if_t<numeric_limits<T>::is_integer, int> = 0>
-bool read(T& value) {
+template <typename T>
+bool read_integer_slow(T& value) {
     using U = magnitude_type<T>;
     using Limits = numeric_limits<T>;
     int c = input.skip_space();
@@ -129,10 +129,68 @@ bool read(T& value) {
     return true;
 }
 
+// p から digits10 + 1 バイト読めること。T に必ず収まる桁数まで符号なし部分を読む。
+// 区切りまで確認できなければ入力位置と value を変えずに false を返す。
+template<class T>
+[[gnu::always_inline]] inline bool read_decimal(const char* p, T& value) {
+    uint64_t block = inner::load_eight(p);
+    uint64_t mask = inner::non_digit_mask(block);
+    if (mask) {
+        unsigned n = __builtin_ctzll(mask) / 8;
+        if (!n || static_cast<unsigned char>(p[n]) > ' ') return false;
+        // 先頭 n 桁を右詰めし、空いた桁を '0' で埋める。
+        constexpr uint64_t zero = 0x3030303030303030ULL;
+        value = inner::parse_eight(((block ^ zero) << (64 - 8 * n)) ^ zero);
+        input.pos = p - input.data + n + 1;
+        return true;
+    } else if (is_digit(p[8]) && static_cast<unsigned char>(p[9]) <= ' ') {
+        value = inner::parse_eight(block) * 10 + (p[8] - '0');
+        input.pos = p - input.data + 10;
+        return true;
+    } else if (static_cast<unsigned char>(p[8]) <= ' ') {
+        value = inner::parse_eight(block);
+        input.pos = p - input.data + 9;
+        return true;
+    } else if constexpr (sizeof(T) == 8) {
+        uint64_t x = inner::parse_eight(block);
+        const char* last = p + numeric_limits<T>::digits10;
+        p += 8;
+        uint64_t next = inner::load_eight(p);
+        if (inner::eight_digits(next)) {
+            x = x * 100000000 + inner::parse_eight(next);
+            p += 8;
+        }
+        while (p < last && is_digit(*p)) x = x * 10 + (*p++ - '0');
+        if (static_cast<unsigned char>(*p) > ' ') return false;
+        value = static_cast<T>(x);
+        input.pos = p - input.data + 1;
+        return true;
+    }
+    return false;
+}
+
+template <typename T, enable_if_t<numeric_limits<T>::is_integer, int> = 0>
+[[gnu::always_inline]] inline bool read(T& value) {
+    using Limits = numeric_limits<T>;
+    if constexpr (Limits::digits10 >= 9 && sizeof(T) <= 8) {
+        if (input.end - input.pos >= Limits::digits10 + 2) {
+            const char* p = input.data + input.pos;
+            if (Limits::is_signed && *p == '-') {
+                if (read_decimal(p + 1, value)) {
+                    value = -value;
+                    return true;
+                }
+            } else if (read_decimal(p, value)) return true;
+        }
+    }
+    return read_integer_slow(value);
+}
+
 inline bool read(char& value) {
     int c = input.skip_space();
     if (c == EOF) return false;
     value = input.data[input.pos++];
+    if (input.pos < input.end && static_cast<unsigned char>(input.data[input.pos]) <= ' ') ++input.pos;
     return true;
 }
 
