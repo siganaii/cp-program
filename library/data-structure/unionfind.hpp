@@ -3,8 +3,9 @@ struct unionfind {
 public:
     unionfind() : _n(0) {}
     explicit unionfind(int n) : _n(n), parent_or_size(n, -1) {}
-    //leaderが返り値
-    int merge(int a, int b) {
+    // 併合後の根を返す。異なる成分を併合した直後だけ f(残る根, 吸収された根) を呼ぶ。
+    template<class F>
+    int merge(int a, int b, F&& f) {
         assert(0 <= a && a < _n);
         assert(0 <= b && b < _n);
         int x = find(a), y = find(b);
@@ -12,7 +13,11 @@ public:
         if (-parent_or_size[x] < -parent_or_size[y]) swap(x, y);
         parent_or_size[x] += parent_or_size[y];
         parent_or_size[y] = x;
+        f(x, y);
         return x;
+    }
+    int merge(int a, int b) {
+        return merge(a, b, [](int, int) {});
     }
     bool same(int a, int b) {
         assert(0 <= a && a < _n);
