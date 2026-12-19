@@ -26,34 +26,53 @@ struct segtree {
             seg[k] = op(seg[2 * k], seg[2 * k + 1]);
         }
     }
+private:
+    void pull(int p) {
+        if constexpr (is_trivially_copyable_v<T> && sizeof(T) <= 8) {
+            T x = seg[p];
+            while (p > 1) {
+                T y = seg[p ^ 1];
+                T l = (p & 1) ? y : x, r = (p & 1) ? x : y;
+                x = op(l, r);
+                p >>= 1;
+                seg[p] = x;
+            }
+        } else {
+            while (p >>= 1) seg[p] = op(seg[2 * p], seg[2 * p + 1]);
+        }
+    }
+public:
     void set(int p, T x) {
         assert(0 <= p && p < N);
         p += size;
         seg[p] = x;
-        while (p >>= 1) {
-            seg[p] = op(seg[2 * p], seg[2 * p + 1]);
-        }
+        pull(p);
     }
     void add(int p, T x) {
         assert(0 <= p && p < N);
         p += size;
         seg[p] += x;
-        while (p >>= 1) {
-            seg[p] = op(seg[2 * p], seg[2 * p + 1]);
-        }
+        pull(p);
     }
     T get(int p) const {
         assert(0 <= p && p < N);
         return seg[p + size];
     }
-    // query to [l, r)
+    // [l, r) の積。空区間なら I を返す。
     T prod(int l, int r) {
         assert(0 <= l && l <= r && r <= N);
-        T L = I, R = I;
-        for (l += size, r += size; l < r; l >>= 1, r >>= 1) {
-            if (l & 1) L = op(L, seg[l++]);
-            if (r & 1) R = op(seg[--r], R);
-        }
+        if (l == r) return I;
+        int h = bit_width(unsigned(l ^ (r - 1)));
+        if (r - l == (1 << h)) return seg[(l + size) >> h];
+
+        // 両端の共通祖先の中央で分け、左右の長さの立っているビットを下から拾う。
+        int mid = (r - 1) & -(1 << (h - 1));
+        unsigned a = mid - l, b = r - mid;
+        mid += size;
+        T L = seg[(mid - a) >> countr_zero(a)];
+        T R = seg[(mid + b - 1) >> countr_zero(b)];
+        while ((a &= a - 1) != 0) L = op(L, seg[(mid - a) >> countr_zero(a)]);
+        while ((b &= b - 1) != 0) R = op(seg[(mid + b - 1) >> countr_zero(b)], R);
         return op(L, R);
     }
     T all_prod() {return seg[1];}
