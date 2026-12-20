@@ -184,33 +184,36 @@ public:
         if (l == r) return e();
         if (l == 0 && r == n) return all_prod();
         if (r - l > B) prefetch(l, r);
-        int h = common_height(l, r);
-        if (r - l == (1LL << (h * bits))) {
-            int k = node(l, h);
-            return ascend(h, k, d[base[h] + k]);
+        // 両端が節点の境界に揃う最も高い段から始める。
+        int h = 0, x = l, y = r - 1;
+        if (((l | r) & (B - 1)) == 0) {
+            h = countr_zero(unsigned(l | r)) / bits;
+            x = node(l, h);
+            y = node(r - 1, h);
         }
-        // 共通祖先の直下で左端、中央の完全な節点、右端に分ける。
-        --h;
-        // 左右の端を同じ高さごとに集計し、非可換な op でも左右の順序を保つ。
-        int a = min(h, countr_zero(unsigned(l)) / bits);
-        int b = min(h, countr_zero(unsigned(r)) / bits);
-        int x = node(l, a), y = node(r - 1, b);
-        S left = d[base[a] + x], right = d[base[b] + y];
-        for (int i = min(a, b); i < h; ++i) {
-            if (i >= a) {
-                for (int j = x + 1; j < (x & -B) + B; ++j) left = op(left, d[base[i] + j]);
-                x >>= bits;
-                int k = base[i + 1] + x;
-                if (pending[k]) left = mapping(lz[k], left);
+        auto row = d.begin() + base[h];
+        if (x == y) return ascend(h, x, row[x]);
+        S left = row[x], right = row[y];
+        // 親が異なる間は左右を別々に集計する。端点の下位 (h+1)*bits ビットが
+        // すべて 0 なら、その側は親全体が入るので作用適用済みの値を使える。
+        unsigned mask = (unsigned(B) << (h * bits)) - 1;
+        while ((x ^ y) >= B) {
+            if (l & mask) {
+                for (int j = x + 1; j < (x & -B) + B; ++j) left = op(left, row[j]);
             }
-            if (i >= b) {
-                for (int j = y; j > (y & -B); ) right = op(d[base[i] + --j], right);
-                y >>= bits;
-                int k = base[i + 1] + y;
-                if (pending[k]) right = mapping(lz[k], right);
+            if (r & mask) {
+                for (int j = y; j > (y & -B); ) right = op(row[--j], right);
             }
+            x >>= bits;
+            y >>= bits;
+            row = d.begin() + base[++h];
+            if (!(l & mask)) left = row[x];
+            else if (pending[base[h] + x]) left = mapping(lz[base[h] + x], left);
+            if (!(r & mask)) right = row[y];
+            else if (pending[base[h] + y]) right = mapping(lz[base[h] + y], right);
+            mask = (mask << bits) | (B - 1);
         }
-        for (int j = x + 1; j < y; ++j) left = op(left, d[base[h] + j]);
+        for (int j = x + 1; j < y; ++j) left = op(left, row[j]);
         return ascend(h, x, op(left, right));
     }
     S all_prod() const { return d[0]; }
