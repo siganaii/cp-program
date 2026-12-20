@@ -7,169 +7,255 @@ template <class S,
     F (*composition)(F, F),
     F (*id)()>
 struct lazy_segtree {
+private:
+    static constexpr int bits = 3, B = 1 << bits;
+    static constexpr int levels = (bit_width(~0u) + bits - 1) / bits + 1;
+    int n, height = 0;
+    // 葉は高さ 0。高さ h の節点は base[h] から count[h] 個、末尾は B 個単位に切り上げる。
+    int base[levels] = {}, count[levels] = {};
+    vector<S> d;
+    // d[i] には lz[i] を適用済み。pending[i] が 0 なら lz[i] は id()。
+    vector<F> lz;
+    vector<unsigned char> pending;
+
+    static int node(int p, int h) { return (long long)p >> (bits * h); }
+    static int common_height(int l, int r) {
+        return (bit_width(unsigned(l ^ (r - 1))) + bits - 1) / bits;
+    }
+    template <int Width>
+    S block_prod(int start) const {
+        if constexpr (Width == 2) return op(d[start], d[start + 1]);
+        else return op(block_prod<Width / 2>(start), block_prod<Width / 2>(start + Width / 2));
+    }
+    void update(int h, int k) {
+        d[base[h] + k] = block_prod<B>(base[h - 1] + k * B);
+    }
+    void all_apply(int i, F f) {
+        d[i] = mapping(f, d[i]);
+        if (i < base[0]) {
+            lz[i] = composition(f, lz[i]);
+            pending[i] = 1;
+        }
+    }
+    // 高さ h の兄弟 B 個に cut を境に 2 種類の作用を適用する。
+    void block_apply(int h, int first, int cut, const F& before, const F& after) {
+        const F actions[] = {before, after};
+        int start = base[h] + first;
+        if (first + B > count[h]) {
+            // mapping(f, e()) == e() は仮定しない。
+            for (int j = 0; j < count[h] - first; ++j)
+                all_apply(start + j, actions[j >= cut]);
+            return;
+        }
+        if (h) {
+            for (int j = 0; j < B; ++j) {
+                const F& f = actions[j >= cut];
+                d[start + j] = mapping(f, d[start + j]);
+                lz[start + j] = composition(f, lz[start + j]);
+            }
+            fill_n(pending.begin() + start, B, 1);
+        } else {
+            for (int j = 0; j < B; ++j)
+                d[start + j] = mapping(j < cut ? before : after, d[start + j]);
+        }
+    }
+    void push(int h, int k) {
+        int i = base[h] + k;
+        if (!pending[i]) return;
+        block_apply(h - 1, k * B, B, lz[i], lz[i]);
+        lz[i] = id();
+        pending[i] = 0;
+    }
+    void push_path(int p, int h) {
+        for (int i = height; i > h; --i) push(i, node(p, i));
+    }
+    void pull_path(int p, int h) {
+        for (int i = h + 1; i <= height; ++i) update(i, node(p, i));
+    }
+    // 祖先の作用ほど新しい。木には書き戻さず、下から順に積に適用する。
+    S ascend(int h, int k, S x) const {
+        while (h < height) {
+            k >>= bits;
+            int i = base[++h] + k;
+            if (pending[i]) x = mapping(lz[i], x);
+        }
+        return x;
+    }
+    template <bool Left>
+    void apply_edge(int p, int low, int h, F f) {
+        for (int i = h; i > low; --i) {
+            int child = node(p, i - 1);
+            int k = base[i] + (child >> bits);
+            int first = child & -B;
+            // 端点を含む子も更新対象になるのは最下段だけ。
+            int cut = (child & (B - 1)) + (Left ? i > low + 1 : i == low + 1);
+            if (pending[k]) {
+                F g = lz[k], fg = composition(f, g);
+                block_apply(i - 1, first, cut, Left ? g : fg, Left ? fg : g);
+                lz[k] = id();
+                pending[k] = 0;
+            } else {
+                for (int j = Left ? cut : 0; j < (Left ? B : cut); ++j)
+                    all_apply(base[i - 1] + first + j, f);
+            }
+        }
+        for (int i = low + 1; i <= h; ++i) update(i, node(p, i));
+    }
+    template <bool Right, class G>
+    int search(int p, G& g) {
+        push_path(p, 0);
+        S sm = e();
+        auto accept = [&](int h, int k) {
+            S x = d[base[h] + k];
+            S next = Right ? op(sm, x) : op(x, sm);
+            if (!g(next)) return false;
+            sm = next;
+            return true;
+        };
+        constexpr int step = Right ? 1 : -1;
+        // 最初は p 自身も含め、以降は経路の外側の兄弟だけを調べる。
+        for (int h = 0; h < max(1, height); ++h) {
+            int end = Right ? min(count[h], (p & -B) + B) : (p & -B) - 1;
+            for (int k = p + (h ? step : 0); k != end; k += step) {
+                if (accept(h, k)) continue;
+                while (h > 0) {
+                    push(h, k);
+                    --h;
+                    int first = k * B, last = min(first + B, count[h]) - 1;
+                    k = Right ? first : last;
+                    while (k != (Right ? last : first) && accept(h, k)) k += step;
+                }
+                return Right ? k : k + 1;
+            }
+            p >>= bits;
+        }
+        return Right ? n : 0;
+    }
+
 public:
     lazy_segtree() : lazy_segtree(0) {}
-    explicit lazy_segtree(int n) : lazy_segtree(vector<S>(n, e())) {}
-    explicit lazy_segtree(const vector<S>& v) : _n(int(v.size())) {
-        log = 0;
-        while ((1U << log) < (unsigned int)(_n)) log++;
-        size = 1 << log;
-        d = vector<S>(2 * size, e());
-        lz = vector<F>(size, id());
-        for (int i = 0; i < _n; i++) d[size + i] = v[i];
-        for (int i = size - 1; i >= 1; i--) {
-            update(i);
+    explicit lazy_segtree(int _n) : n(_n) {
+        assert(n >= 0);
+        count[0] = max(n, 1);
+        while (count[height] > 1) {
+            count[height + 1] = (count[height] + B - 1) / B;
+            ++height;
         }
+        for (int h = height; h > 0; --h)
+            base[h - 1] = base[h] + ((count[h] + B - 1) & -B);
+        d.assign(base[0] + ((count[0] + B - 1) & -B), e());
+        lz.assign(base[0], id());
+        pending.resize(base[0]);
+    }
+    explicit lazy_segtree(const vector<S>& v) : lazy_segtree(int(v.size())) {
+        copy(v.begin(), v.end(), d.begin() + base[0]);
+        for (int h = 1; h <= height; ++h)
+            for (int k = 0; k < count[h]; ++k) update(h, k);
     }
 
+    // 数回先の [l, r) の操作に備えて両端の葉と親を先読みする。木の状態は変えない。
+    void prefetch(int l, int r) const {
+        assert(0 <= l && l <= r && r <= n);
+        if (l == r) return;
+#if defined(__GNUC__) || defined(__clang__)
+        for (int p : {l, r - 1}) {
+            if constexpr (!is_same_v<S, bool>) __builtin_prefetch(d.data() + base[0] + p);
+            if (height) {
+                int k = base[1] + (p >> bits);
+                if constexpr (!is_same_v<S, bool>) __builtin_prefetch(d.data() + k);
+                if constexpr (!is_same_v<F, bool>) __builtin_prefetch(lz.data() + k);
+            }
+        }
+#endif
+    }
     void set(int p, S x) {
-        assert(0 <= p && p < _n);
-        p += size;
-        for (int i = log; i >= 1; i--) push(p >> i);
-        d[p] = x;
-        for (int i = 1; i <= log; i++) update(p >> i);
+        assert(0 <= p && p < n);
+        push_path(p, 0);
+        d[base[0] + p] = x;
+        pull_path(p, 0);
     }
-
-    S get(int p) {
-        assert(0 <= p && p < _n);
-        p += size;
-        for (int i = log; i >= 1; i--) push(p >> i);
-        return d[p];
+    S get(int p) const {
+        assert(0 <= p && p < n);
+        return ascend(0, p, d[base[0] + p]);
     }
-
-    S prod(int l, int r) {
-        assert(0 <= l && l <= r && r <= _n);
+    // [l, r) の積。空区間なら e() を返す。
+    S prod(int l, int r) const {
+        assert(0 <= l && l <= r && r <= n);
         if (l == r) return e();
-
-        l += size;
-        r += size;
-
-        for (int i = log; i >= 1; i--) {
-            if (((l >> i) << i) != l) push(l >> i);
-            if (((r >> i) << i) != r) push((r - 1) >> i);
+        if (l == 0 && r == n) return all_prod();
+        if (r - l > B) prefetch(l, r);
+        int h = common_height(l, r);
+        if (r - l == (1LL << (h * bits))) {
+            int k = node(l, h);
+            return ascend(h, k, d[base[h] + k]);
         }
-
-        S sml = e(), smr = e();
-        while (l < r) {
-            if (l & 1) sml = op(sml, d[l++]);
-            if (r & 1) smr = op(d[--r], smr);
-            l >>= 1;
-            r >>= 1;
+        // 共通祖先の直下で左端、中央の完全な節点、右端に分ける。
+        --h;
+        // 左右の端を同じ高さごとに集計し、非可換な op でも左右の順序を保つ。
+        int a = min(h, countr_zero(unsigned(l)) / bits);
+        int b = min(h, countr_zero(unsigned(r)) / bits);
+        int x = node(l, a), y = node(r - 1, b);
+        S left = d[base[a] + x], right = d[base[b] + y];
+        for (int i = min(a, b); i < h; ++i) {
+            if (i >= a) {
+                for (int j = x + 1; j < (x & -B) + B; ++j) left = op(left, d[base[i] + j]);
+                x >>= bits;
+                int k = base[i + 1] + x;
+                if (pending[k]) left = mapping(lz[k], left);
+            }
+            if (i >= b) {
+                for (int j = y; j > (y & -B); ) right = op(d[base[i] + --j], right);
+                y >>= bits;
+                int k = base[i + 1] + y;
+                if (pending[k]) right = mapping(lz[k], right);
+            }
         }
-
-        return op(sml, smr);
+        for (int j = x + 1; j < y; ++j) left = op(left, d[base[h] + j]);
+        return ascend(h, x, op(left, right));
     }
-
-    S all_prod() { return d[1]; }
+    S all_prod() const { return d[0]; }
 
     void apply(int p, F f) {
-        assert(0 <= p && p < _n);
-        p += size;
-        for (int i = log; i >= 1; i--) push(p >> i);
-        d[p] = mapping(f, d[p]);
-        for (int i = 1; i <= log; i++) update(p >> i);
+        assert(0 <= p && p < n);
+        push_path(p, 0);
+        all_apply(base[0] + p, f);
+        pull_path(p, 0);
     }
+    // [l, r) に f を適用する。composition(f, g) は g の後に f を適用する合成。
     void apply(int l, int r, F f) {
-        assert(0 <= l && l <= r && r <= _n);
+        assert(0 <= l && l <= r && r <= n);
         if (l == r) return;
-
-        l += size;
-        r += size;
-
-        for (int i = log; i >= 1; i--) {
-            if (((l >> i) << i) != l) push(l >> i);
-            if (((r >> i) << i) != r) push((r - 1) >> i);
+        if (l == 0 && r == n) return all_apply(0, f);
+        if (r - l > B) prefetch(l, r);
+        int h = common_height(l, r);
+        push_path(l, h);
+        if (r - l == (1LL << (h * bits))) {
+            all_apply(base[h] + node(l, h), f);
+        } else {
+            push(h, node(l, h));
+            --h;
+            int a = countr_zero(unsigned(l)) / bits, b = countr_zero(unsigned(r)) / bits;
+            int x = node(l, h) + (a < h), y = node(r, h);
+            for (int j = x; j < y; ++j) all_apply(base[h] + j, f);
+            apply_edge<true>(l, a, h, f);
+            apply_edge<false>(r - 1, b, h, f);
         }
-
-        {
-            int l2 = l, r2 = r;
-            while (l < r) {
-                if (l & 1) all_apply(l++, f);
-                if (r & 1) all_apply(--r, f);
-                l >>= 1;
-                r >>= 1;
-            }
-            l = l2;
-            r = r2;
-        }
-
-        for (int i = 1; i <= log; i++) {
-            if (((l >> i) << i) != l) update(l >> i);
-            if (((r >> i) << i) != r) update((r - 1) >> i);
-        }
+        pull_path(l, h);
     }
-
     template <bool (*g)(S)> int max_right(int l) {
         return max_right(l, [](S x) { return g(x); });
     }
     template <class G> int max_right(int l, G g) {
-        assert(0 <= l && l <= _n);
+        assert(0 <= l && l <= n);
         assert(g(e()));
-        if (l == _n) return _n;
-        l += size;
-        for (int i = log; i >= 1; i--) push(l >> i);
-        S sm = e();
-        do {
-            while (l % 2 == 0) l >>= 1;
-            if (!g(op(sm, d[l]))) {
-                while (l < size) {
-                    push(l);
-                    l = (2 * l);
-                    if (g(op(sm, d[l]))) {
-                        sm = op(sm, d[l]);
-                        l++;
-                    }
-                }
-                return l - size;
-            }
-            sm = op(sm, d[l]);
-            l++;
-        } while ((l & -l) != l);
-        return _n;
+        return l == n ? n : search<true>(l, g);
     }
-
     template <bool (*g)(S)> int min_left(int r) {
         return min_left(r, [](S x) { return g(x); });
     }
     template <class G> int min_left(int r, G g) {
-        assert(0 <= r && r <= _n);
+        assert(0 <= r && r <= n);
         assert(g(e()));
-        if (r == 0) return 0;
-        r += size;
-        for (int i = log; i >= 1; i--) push((r - 1) >> i);
-        S sm = e();
-        do {
-            r--;
-            while (r > 1 && (r % 2)) r >>= 1;
-            if (!g(op(d[r], sm))) {
-                while (r < size) {
-                    push(r);
-                    r = (2 * r + 1);
-                    if (g(op(d[r], sm))) {
-                        sm = op(d[r], sm);
-                        r--;
-                    }
-                }
-                return r + 1 - size;
-            }
-            sm = op(d[r], sm);
-        } while ((r & -r) != r);
-        return 0;
-    }
-
-private:
-    int _n, size, log;
-    vector<S> d;
-    vector<F> lz;
-
-    void update(int k) { d[k] = op(d[2 * k], d[2 * k + 1]); }
-    void all_apply(int k, F f) {
-        d[k] = mapping(f, d[k]);
-        if (k < size) lz[k] = composition(f, lz[k]);
-    }
-    void push(int k) {
-        all_apply(2 * k, lz[k]);
-        all_apply(2 * k + 1, lz[k]);
-        lz[k] = id();
+        return r == 0 ? 0 : search<false>(r - 1, g);
     }
 };

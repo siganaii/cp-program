@@ -33,10 +33,21 @@ struct LazyMontgomeryModInt {
         a = reduce(u64(a) * b.a);
         return *this;
     }
+    template <class T> requires (is_integral_v<T> && sizeof(T) <= 4)
+    constexpr mint& operator*=(T b) {
+        int64_t x = int64_t(a) * b;
+        if constexpr (is_signed_v<T>) x += int64_t(mod) << 32;
+        a = u64(x) % mod;
+        return *this;
+    }
     constexpr mint& operator/=(const mint& b) { return *this *= b.inverse(); }
     friend constexpr mint operator+(mint lhs, const mint& rhs) { return lhs += rhs; }
     friend constexpr mint operator-(mint lhs, const mint& rhs) { return lhs -= rhs; }
     friend constexpr mint operator*(mint lhs, const mint& rhs) { return lhs *= rhs; }
+    template <class T> requires (is_integral_v<T> && sizeof(T) <= 4)
+    friend constexpr mint operator*(mint lhs, T rhs) { return lhs *= rhs; }
+    template <class T> requires (is_integral_v<T> && sizeof(T) <= 4)
+    friend constexpr mint operator*(T lhs, mint rhs) { return rhs *= lhs; }
     friend constexpr mint operator/(mint lhs, const mint& rhs) { return lhs /= rhs; }
     friend constexpr mint operator+(long long lhs, const mint& rhs) { return mint(lhs) + rhs; }
     friend constexpr mint operator-(long long lhs, const mint& rhs) { return mint(lhs) - rhs; }
