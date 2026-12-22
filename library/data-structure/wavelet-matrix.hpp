@@ -2,6 +2,8 @@
 #include <immintrin.h>
 #include <numeric>
 #include <type_traits>
+#include "library/misc/radix-sort.hpp"
+
 struct bit_vector {
     using u32 = uint32_t;
     using u64 = uint64_t;
@@ -14,7 +16,7 @@ struct bit_vector {
     inline u32 get(u32 i) const { return u32(block[i / w] >> (i % w)) & 1u; }
     inline void set(u32 i) { block[i / w] |= 1ULL << (i % w); }
 
-    bit_vector() {}
+    bit_vector() = default;
     bit_vector(int _n) { init(_n); }
 
     __attribute__((optimize("O3", "unroll-loops"))) void init(int _n) {
@@ -67,7 +69,6 @@ struct WaveletMatrix {
         vector<T> cur = a, nxt(n), ones(n);
         if constexpr (!EnableSum) {
             keys.clear();
-            // 段数が十分に減る場合に座標圧縮のソートを行う。
             if (lg > bit_width(n - 1) + 4) compress(cur);
         }
         bv.assign(lg, n);
@@ -82,9 +83,7 @@ struct WaveletMatrix {
                     T value = cur[j];
                     u32 bit = (value >> h) & 1;
                     bits |= u64(bit) << (j - i);
-                    // 次の書き込み位置は、採用した側だけ進める。
-                    nxt[zero_count] = value;
-                    ones[one_count] = value;
+                    nxt[zero_count] = ones[one_count] = value;
                     zero_count += 1 - bit;
                     one_count += bit;
                 }
@@ -118,18 +117,32 @@ struct WaveletMatrix {
     __attribute__((target("bmi2,popcnt"))) T access(u32 k) const {
         T ret = 0;
         for (int h = lg - 1; h >= 0; --h) {
-            u32 f = bv[h].get(k);
-            ret |= f ? T(1) << h : 0;
-            k = f ? bv[h].rank1(k) + bv[h].zeros : bv[h].rank0(k);
+            const auto& level = bv[h];
+            bool bit = level.get(k);
+            ret = ret * 2 + bit;
+            k = bit ? level.rank1(k) + level.zeros : level.rank0(k);
         }
         return decode(ret);
     }
 
     T kth_smallest(u32 l, u32 r, u32 k) const {
         if (max_value == 0) return 0;
-        // 小さい配列では条件分岐の方が軽い。
-        T code = u32(n) <= 2 * bit_vector::w ? kth_code<false>(l, r, k) : kth_code<true>(l, r, k);
-        return decode(code);
+        array<int, 3> q{int(l), int(r), int(k)};
+        return u32(n) <= 2 * bit_vector::w ? kth<1, false>(&q)[0] : kth<1>(&q)[0];
+    }
+
+    // 各 {l, r, k} に対し [l, r) の小さい方から k 番目 (0-indexed) を入力順に返す。
+    // 0 <= l < r <= n, 0 <= k < r - l。
+    vector<T> kth_smallest_batch(const vector<array<int, 3>>& queries) const {
+        vector<T> ans(queries.size());
+        if (max_value == 0) return ans;
+        size_t i = 0;
+        for (; i + 4 <= queries.size(); i += 4) {
+            auto values = kth<4>(queries.data() + i);
+            copy(values.begin(), values.end(), ans.begin() + i);
+        }
+        for (; i < queries.size(); ++i) ans[i] = kth<1>(&queries[i])[0];
+        return ans;
     }
 
     T kth_largest(int l, int r, int k) const {
@@ -137,13 +150,6 @@ struct WaveletMatrix {
     }
 
     int range_freq(int l, int r, T upper) const {
-        if (l >= r || upper <= 0) return 0;
-        if (upper > max_value) return r - l;
-        if (!EnableSum && !keys.empty()) {
-            upper = lower_bound(keys.begin(), keys.end(), upper) - keys.begin();
-            if (upper == 0) return 0;
-        }
-
         return range_less<false>(l, r, upper);
     }
 
@@ -153,9 +159,6 @@ struct WaveletMatrix {
 
     __attribute__((target("bmi2,popcnt"))) T range_sum(int l, int r, T upper) const {
         static_assert(EnableSum, "range_sum requires WaveletMatrix<T, true>");
-        if (l >= r || upper <= 0) return 0;
-        if (upper > max_value) return orig_pref[r] - orig_pref[l];
-
         return range_less<true>(l, r, upper);
     }
 
@@ -210,7 +213,11 @@ private:
     void compress(vector<T>& cur) {
         vector<u32> order(n);
         iota(order.begin(), order.end(), 0u);
-        sort(order.begin(), order.end(), [&](u32 i, u32 j) { return a[i] < a[j]; });
+        if constexpr (is_integral_v<T> && !is_same_v<T, bool> && sizeof(T) <= 8) {
+            radix_sort(order, [&](u32 i) { return a[i]; });
+        } else {
+            sort(order.begin(), order.end(), [&](u32 i, u32 j) { return a[i] < a[j]; });
+        }
         for (u32 i : order) {
             if (keys.empty() || keys.back() != a[i]) keys.push_back(a[i]);
             cur[i] = keys.size() - 1;
@@ -225,6 +232,12 @@ private:
     template <bool Sum>
     __attribute__((target("bmi2,popcnt"))) auto range_less(int l, int r, T upper) const {
         conditional_t<Sum, T, int> ret = 0;
+        if (l >= r || upper <= 0) return ret;
+        if (upper > max_value) {
+            if constexpr (Sum) return T(orig_pref[r] - orig_pref[l]);
+            else return r - l;
+        }
+        if (!keys.empty()) upper = lower_bound(keys.begin(), keys.end(), upper) - keys.begin();
         for (int h = lg - 1; h >= 0; --h) {
             const auto& level = bv[h];
             bool f = (upper >> h) & 1;
@@ -241,28 +254,34 @@ private:
         return ret;
     }
 
-    template <bool Branchless>
-    __attribute__((target("bmi2,popcnt"))) T kth_code(u32 l, u32 r, u32 k) const {
-        T res = 0;
+    template <int B, bool Branchless = true>
+    __attribute__((target("bmi2,popcnt"))) array<T, B> kth(const array<int, 3>* queries) const {
+        array<int, 3> q[B];
+        copy_n(queries, B, q);
+        array<T, B> ans{};
         for (int h = lg - 1; h >= 0; --h) {
             const auto& level = bv[h];
-            u32 l0 = level.rank0(l), r0 = level.rank0(r);
-            u32 zeros = r0 - l0;
-            u32 l1 = l + level.zeros - l0, r1 = r + level.zeros - r0;
-            bool take_one = k >= zeros;
-            if constexpr (Branchless) {
-                // 全ビットが 0 または 1 のマスクで、次の区間と順位を選ぶ。
-                u32 mask = 0u - u32(take_one);
-                l = l0 + ((l1 - l0) & mask);
-                r = r0 + ((r1 - r0) & mask);
-                k -= zeros & mask;
-            } else {
-                l = take_one ? l1 : l0;
-                r = take_one ? r1 : r0;
-                if (take_one) k -= zeros;
+            #pragma GCC unroll 4
+            for (int j = 0; j < B; ++j) {
+                auto& [l, r, k] = q[j];
+                u32 left = level.rank1(l), right = level.rank1(r);
+                u32 l0 = l - left, r0 = r - right, zeros = r0 - l0;
+                u32 l1 = left + level.zeros, r1 = right + level.zeros;
+                bool bit = u32(k) >= zeros;
+                if constexpr (Branchless) {
+                    u32 mask = 0u - u32(bit);
+                    l = l0 + ((l1 - l0) & mask);
+                    r = r0 + ((r1 - r0) & mask);
+                    k -= zeros & mask;
+                } else {
+                    l = bit ? l1 : l0;
+                    r = bit ? r1 : r0;
+                    if (bit) k -= zeros;
+                }
+                ans[j] = ans[j] * 2 + bit;
             }
-            res |= T(take_one) << h;
         }
-        return res;
+        for (T& x : ans) x = decode(x);
+        return ans;
     }
 };
