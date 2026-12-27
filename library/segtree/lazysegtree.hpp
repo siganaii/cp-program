@@ -34,13 +34,9 @@ private:
         d[base[h] + k] = block_prod<B>(base[h - 1] + k * B);
     }
     static constexpr auto mapped = inner::mapping_with_length<mapping, F, S>;
-    int length(int h, int k) const {
-        long long width = 1LL << (h * bits);
-        return int(min(width, n - k * width));
-    }
-    void all_apply(int h, int k, F f) {
+    void all_apply(int h, int k, F f, int len) {
         int i = base[h] + k;
-        d[i] = mapped(f, d[i], length(h, k));
+        d[i] = mapped(f, d[i], len);
         if (h) {
             lz[i] = composition(f, lz[i]);
             pending[i] = 1;
@@ -50,16 +46,20 @@ private:
     void block_apply(int h, int first, int cut, const F& before, const F& after) {
         const F actions[] = {before, after};
         int start = base[h] + first;
-        if (first + B > count[h]) {
+        int width = 1 << (bits * h);
+        // 右端では兄弟が B 個そろっていても、最後の節点だけ区間が短いことがある。
+        if (first + B >= count[h]) {
             // mapping(f, e()) == e() は仮定しない。
-            for (int j = 0; j < count[h] - first; ++j)
-                all_apply(h, first + j, actions[j >= cut]);
+            int last = count[h] - 1;
+            for (int j = first; j < last; ++j)
+                all_apply(h, j, actions[j - first >= cut], width);
+            all_apply(h, last, actions[last - first >= cut], n - last * width);
             return;
         }
         if (h) {
             for (int j = 0; j < B; ++j) {
                 const F& f = actions[j >= cut];
-                d[start + j] = mapped(f, d[start + j], length(h, first + j));
+                d[start + j] = mapped(f, d[start + j], width);
                 lz[start + j] = composition(f, lz[start + j]);
             }
             fill_n(pending.begin() + start, B, 1);
@@ -104,8 +104,10 @@ private:
                 lz[k] = id();
                 pending[k] = 0;
             } else {
+                // 境界にかかる子は除いているので、ここで更新する子はすべて同じ幅。
+                int width = 1 << ((i - 1) * bits);
                 for (int j = Left ? cut : 0; j < (Left ? B : cut); ++j)
-                    all_apply(i - 1, first + j, f);
+                    all_apply(i - 1, first + j, f, width);
             }
         }
         for (int i = low + 1; i <= h; ++i) update(i, node(p, i));
@@ -232,25 +234,26 @@ public:
     void apply(int p, F f) {
         assert(0 <= p && p < n);
         push_path(p, 0);
-        all_apply(0, p, f);
+        all_apply(0, p, f, 1);
         pull_path(p, 0);
     }
     // [l, r) に f を適用する。composition(f, g) は g の後に f を適用する合成。
     void apply(int l, int r, F f) {
         assert(0 <= l && l <= r && r <= n);
         if (l == r) return;
-        if (l == 0 && r == n) return all_apply(height, 0, f);
+        if (l == 0 && r == n) return all_apply(height, 0, f, n);
         if (r - l > B) prefetch(l, r);
         int h = common_height(l, r);
         push_path(l, h);
         if (r - l == (1LL << (h * bits))) {
-            all_apply(h, node(l, h), f);
+            all_apply(h, node(l, h), f, r - l);
         } else {
             push(h, node(l, h));
             --h;
             int a = countr_zero(unsigned(l)) / bits, b = countr_zero(unsigned(r)) / bits;
             int x = node(l, h) + (a < h), y = node(r, h);
-            for (int j = x; j < y; ++j) all_apply(h, j, f);
+            int width = 1 << (h * bits);
+            for (int j = x; j < y; ++j) all_apply(h, j, f, width);
             apply_edge<true>(l, a, h, f);
             apply_edge<false>(r - 1, b, h, f);
         }

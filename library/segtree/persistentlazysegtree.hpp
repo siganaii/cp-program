@@ -19,6 +19,7 @@ struct persistent_lazy_segtree {
     };
 
 private:
+    static constexpr bool needs_length = requires(const F& f, const S& x, int len) { mapping(f, x, len); };
     struct Node { S val; Root left, right; };
     vector<Node> t;
     int n;
@@ -37,12 +38,12 @@ private:
         t.push_back(u);
         return {int(t.size()) - 1, id()};
     }
-    S value(Root x, int len) const {
+    S value(const Root& x, int len) const {
         const S& v = t[x.index()].val;
         if (x.k >= 0) return v;
         return inner::mapping_with_length<mapping, F, S>(x.tag, v, len);
     }
-    Root join(Root x, Root y, int len) {
+    Root join(const Root& x, const Root& y, unsigned len) {
         return add({op(value(x, len / 2), value(y, len - len / 2)), x, y});
     }
     Root build(const vector<S>& v, int a, int b) {
@@ -56,7 +57,8 @@ private:
     struct Path {
         Root x, src;
         int a, b, p;
-        struct Step { Root other{0, id()}; bool right; int width; };
+        // 正なら左、負なら右へ降りた。3引数版だけ絶対値に親の区間長を持たせる。
+        struct Step { Root other{0, id()}; int direction; };
         Step path[numeric_limits<int>::digits];
         int len = 0;
 
@@ -76,7 +78,8 @@ private:
                 if (right != Left) other = right ? u : v;
                 src = right ? v : u;
             } else if (right != Left) other = mapped(other, f);
-            path[len++] = {other, right, b - a};
+            int width = needs_length ? b - a : 1;
+            path[len++] = {other, right ? -width : width};
             if (right) a = m;
             else b = m;
             return true;
@@ -85,8 +88,8 @@ private:
             if constexpr (Copy) x = src;
             else x = mapped(x, f);
             while (len) {
-                auto [other, right, width] = path[--len];
-                x = right ? seg.join(other, x, width) : seg.join(x, other, width);
+                auto [other, direction] = path[--len];
+                x = direction < 0 ? seg.join(other, x, -direction) : seg.join(x, other, direction);
             }
             return x;
         }

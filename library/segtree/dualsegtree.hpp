@@ -1,11 +1,9 @@
 #pragma once
-#include "library/inner/inner-mapping.hpp"
 
-// mapping(f, x) または mapping(f, x, len)。個々の要素にだけ作用するので len は常に1。
+// mapping(f, x) は1要素 x に作用 f を適用した値を返す。
 template <class S, class F, auto mapping, auto composition, auto id>
 struct dual_segtree {
 private:
-    static constexpr auto mapped = inner::mapping_with_length<mapping, F, S>;
     static constexpr int bits = 3;
     static constexpr unsigned B = 1u << bits;
     static constexpr int max_height = (bit_width(~0u) + bits - 1) / bits;
@@ -23,7 +21,7 @@ private:
     }
     void apply_range(int h, unsigned l, unsigned r, const F& f) {
         if (h == 0) {
-            for (unsigned i = l; i < r; ++i) val[i] = mapped(f, val[i], 1);
+            for (unsigned i = l; i < r; ++i) val[i] = mapping(f, val[i]);
         } else {
             for (unsigned i = l; i < r; ++i) update(base[h] + i, f);
         }
@@ -40,11 +38,47 @@ private:
         unsigned count = h == 1 ? (unsigned)n : base[h] - base[h - 1];
         if (l + B > count) return apply_range(h - 1, l, count, f);
         if (h == 1) {
-            for (size_t j = 0; j < B; ++j) val[l + j] = mapped(f, val[l + j], 1);
+            for (size_t j = 0; j < B; ++j) val[l + j] = mapping(f, val[l + j]);
         } else {
             l += base[h - 1];
             for (size_t j = 0; j < B; ++j) lazy[l + j] = composition(f, lazy[l + j]);
             fill_n(has_lazy.begin() + l, B, 1);
+        }
+    }
+    // 高さ h の子のうち、左端では cut 以降、右端では cut 未満が更新対象。
+    template <bool Left>
+    void apply_edge(int h, unsigned p, unsigned cut, const F& f) {
+        unsigned k = base[h + 1] + p;
+        unsigned start = p * B;
+        if (!has_lazy[k]) {
+            if (Left) apply_range(h, cut, start + B, f);
+            else apply_range(h, start, cut, f);
+            return;
+        }
+        if (cut == (Left ? start + B : start)) return propagate(h + 1, p, k);
+
+        const F g = lazy[k], fg = composition(f, g);
+        lazy[k] = id();
+        has_lazy[k] = 0;
+        if (!Left) {
+            unsigned count = h ? base[h + 1] - base[h] : (unsigned)n;
+            if (start + B > count) {
+                apply_range(h, start, cut, fg);
+                apply_range(h, cut, count, g);
+                return;
+            }
+        }
+        const F& before = Left ? g : fg;
+        const F& after = Left ? fg : g;
+        cut -= start;
+        if (h) {
+            unsigned i = base[h] + start;
+            for (size_t j = 0; j < B; ++j)
+                lazy[i + j] = composition(j < cut ? before : after, lazy[i + j]);
+            fill_n(has_lazy.begin() + i, B, 1);
+        } else {
+            for (size_t j = 0; j < B; ++j)
+                val[start + j] = mapping(j < cut ? before : after, val[start + j]);
         }
     }
 public:
@@ -70,31 +104,33 @@ public:
         if (l == r) return;
         if (l == 0 && r == n) return apply_all(f);
         unsigned L = l, R = r;
-        push(height, 0);
-        int a = countr_zero(L), b = countr_zero(R);
-        for (int h = height - 1; h > 0; --h) {
-            unsigned x = L >> (h * bits), y = (R - 1) >> (h * bits);
-            if (x == y) {
-                if (h * bits > min(a, b)) push(h, x);
-            } else {
-                if (h * bits > a) push(h, x);
-                if (h * bits > b) push(h, y);
-            }
+        // 同じ高さ2の節点内の短い区間は、親を最大3個だけ展開して葉を直接更新する。
+        if ((L ^ (R - 1)) < B * B && R - L <= 2 * B) {
+            for (int h = height; h > 1; --h) push(h, (L >> bits) >> ((h - 1) * bits));
+            for (unsigned j = L / B; j <= (R - 1) / B; ++j) push(1, j);
+            return apply_range(0, L, R, f);
         }
-        for (int h = 0; L < R; ++h) {
-            unsigned left = (L + B - 1) & ~(B - 1);
-            unsigned right = R & ~(B - 1);
-            if (left >= right) return apply_range(h, L, R, f);
-            apply_range(h, L, left, f);
-            apply_range(h, right, R, f);
-            L = left >> bits;
-            R = right >> bits;
+        int a = countr_zero(L), b = countr_zero(R);
+        for (int h = height - 1; h >= 0; --h) {
+            int s = h * bits;
+            unsigned x = (L >> s) / B, y = ((R - 1) >> s) / B;
+            // [lo, hi) は区間に完全に含まれる高さ h のノード。
+            unsigned lo = (L + (1u << s) - 1) >> s, hi = R >> s;
+            if (x == y) {
+                if (s + bits > min(a, b)) {
+                    push(h + 1, x);
+                    if (lo < hi) apply_range(h, lo, hi, f);
+                }
+            } else {
+                if (s + bits > a) apply_edge<true>(h, x, lo, f);
+                if (s + bits > b) apply_edge<false>(h, y, hi, f);
+            }
         }
     }
     // 全要素に O(1) で適用する。
     void apply_all(const F& f) {
         if (height) update(base[height], f);
-        else if (n) val[0] = mapped(f, val[0], 1);
+        else if (n) val[0] = mapping(f, val[0]);
     }
     S get(int p) {
         assert(0 <= p && p < n);
@@ -103,7 +139,7 @@ public:
         for (int h = 1; h <= height; ++h) {
             p >>= bits;
             unsigned i = base[h] + p;
-            if (has_lazy[i]) x = mapped(lazy[i], x, 1);
+            if (has_lazy[i]) x = mapping(lazy[i], x);
         }
         return x;
     }

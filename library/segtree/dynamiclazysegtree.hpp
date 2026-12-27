@@ -13,6 +13,7 @@ template <class S, S (*op)(S, S), S (*e)(), class F,
 struct dynamic_lazy_segtree {
 private:
     static_assert(is_same_v<Index, int> || is_same_v<Index, long long>);
+    static constexpr bool needs_length = requires(const F& f, const S& x, Index len) { mapping(f, x, len); };
     static constexpr auto map_value = inner::mapping_with_length<mapping, F, S, Index>;
     struct Node {
         Index key; // 葉の開始位置、または右部分木の最小キー。
@@ -93,7 +94,7 @@ private:
     struct Path {
         int k;
         Index a, b, p;
-        struct Entry { int parent; Index start, end; };
+        struct Entry { int parent; Index bound; };
         Entry stack[numeric_limits<Index>::digits];
         int len = 0;
 
@@ -114,7 +115,8 @@ private:
                 if (p == m) v[c + right].apply(u.tag, right ? b - m : m - a);
                 else v[c + right].defer(u.tag);
             } else if (right != Left) other.apply(x, other_len);
-            stack[len++] = {k, a, b};
+            // 3引数版は親の幅を退避。2引数版は join に必要な左端のみ。
+            stack[len++] = {k, needs_length ? b - a : a};
             k = c + right;
             if (right) a = m;
             else b = m;
@@ -123,15 +125,41 @@ private:
     };
     template <bool Left>
     void unwind(Path<Left>& path, const F& x) {
-        edit<false>(path.k, path.a, path.b, Left ? path.p : path.a, Left ? path.b : path.p, x);
-        while (path.len) {
-            auto [k, a, b] = path.stack[--path.len];
+        bool split = path.p != (Left ? path.a : path.b);
+        if (split) split_leaf<false>(path.k, path.a, path.b, Left ? path.p : path.a, Left ? path.b : path.p, x);
+        else t[path.k].apply(x, path.b - path.a);
+        while (split && path.len) {
+            auto [k, bound] = path.stack[--path.len];
             Index old = t[k].key;
-            join(k, a, b);
+            if constexpr (needs_length) {
+                if (path.a == old) path.a = path.b - bound;
+                else path.b = path.a + bound;
+                join(k, path.a, path.b);
+            } else join(k, bound, path.b);
             // 分岐位置が変わらなければ、祖先の分岐も変わらない。
             if (t[k].key == old) break;
         }
         while (path.len) pull(path.stack[--path.len].parent);
+    }
+    template <bool Set>
+    void split_leaf(int k, Index a, Index b, Index l, Index r, const Change<Set>& x) {
+        Node old = t[k];
+        auto piece = [&](Index lo, Index hi) {
+            return Node{lo, old.link, old.mapped(init(lo, hi), hi - lo), old.tag};
+        };
+        Node mid = piece(l, r);
+        change<Set>(mid, x, r - l);
+        if (l == a) branch(k, r, mid, piece(r, b));
+        else if (r == b) branch(k, l, piece(a, l), mid);
+        else {
+            branch(k, l, piece(a, l), mid);
+            int j = t[k].link + 1;
+            branch(j, r, mid, piece(r, b));
+            pull(j);
+            join(k, a, b);
+            return;
+        }
+        pull(k);
     }
     template <bool Set>
     void edit(int k, Index a, Index b, Index l, Index r, const Change<Set>& x) {
@@ -140,26 +168,7 @@ private:
             return;
         }
         int c = t[k].child();
-        if (!c) {
-            Node old = t[k];
-            auto piece = [&](Index lo, Index hi) {
-                return Node{lo, old.link, old.mapped(init(lo, hi), hi - lo), old.tag};
-            };
-            Node mid = piece(l, r);
-            change<Set>(mid, x, r - l);
-            if (l == a) branch(k, r, mid, piece(r, b));
-            else if (r == b) branch(k, l, piece(a, l), mid);
-            else {
-                branch(k, l, piece(a, l), mid);
-                int j = t[k].link + 1;
-                branch(j, r, mid, piece(r, b));
-                pull(j);
-                join(k, a, b);
-                return;
-            }
-            pull(k);
-            return;
-        }
+        if (!c) return split_leaf<Set>(k, a, b, l, r, x);
         Index m = t[k].key;
         push(k, a, b);
         if (r <= m) edit<Set>(c, a, m, l, r, x);
