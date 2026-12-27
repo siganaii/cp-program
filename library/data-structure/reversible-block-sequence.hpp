@@ -1,14 +1,9 @@
 #pragma once
 
-// 区間反転と挿入・削除ができる数列。要素数は int に収まること。
-// T は要素と区間積の型。
-// op は結合的、e() は単位元。op, e, inv は関数やキャプチャなしラムダを直接指定する。
-// op が可換なら第4テンプレート引数に true を指定できる（既定は false）。
-// 可換群なら第5テンプレート引数に op(x, inv(x)) == e() を満たす逆元関数 inv を指定できる。
-// inv 指定時は補区間や両端のブロックの積を含め、中間計算でも op と inv が定義されていること。
-template <class T, auto op, auto e, bool Commutative = false, auto inv = nullptr>
-struct ReversibleBlockSequence {
-private:
+namespace inner {
+template <class T, auto op, auto e, bool Commutative, auto inv, class Action>
+struct BlockSequenceBase {
+protected:
     static constexpr int B = 640, min_len = B / 12;
     static constexpr bool has_inv = !is_same_v<decltype(inv), nullptr_t>;
     static_assert(!has_inv || (Commutative && is_invocable_r_v<T, decltype(inv), const T&>));
@@ -16,6 +11,18 @@ private:
     vector<T> tmp;
     vector<int> free_ids, tag, pos{0}; // tag が負なら ~tag 番の配列を逆に読む。
     vector<T> front_prod, back_prod;
+    static constexpr bool has_lazy = !is_void_v<Action>;
+    struct NoLazy {};
+    [[no_unique_address]] conditional_t<has_lazy, vector<Action>, NoLazy> lazy;
+
+    void reflect(int i, T& x, int len) const {
+        if constexpr (has_lazy) {
+            if (lazy[i].pending) x = Action::map(lazy[i].f, x, len);
+        }
+    }
+    void push(int i) {
+        if constexpr (has_lazy) lazy[i].push(pool[index(i)]);
+    }
 
     pair<int, int> locate(int p, int q = 0) const {
         int i = 0, j = 0;
@@ -32,6 +39,7 @@ private:
         while (first < last && first < --last) iter_swap(first++, last);
     }
     vector<T>& unpack(int i) {
+        push(i);
         auto& v = pool[index(i)];
         if (tag[i] < 0) {
             invert(v.begin(), v.end());
@@ -48,10 +56,12 @@ private:
     T part(int i, int l, int r) const {
         const auto& v = pool[index(i)];
         int n = (int)v.size();
+        if (l == 0 && r == n) return front_prod[i];
         T res = e();
         if (tag[i] < 0) {
             if constexpr (!Commutative) {
                 for (int p = n - l; p > n - r; ) res = op(res, v[--p]);
+                reflect(i, res, r - l);
                 return res;
             }
             swap(l, r);
@@ -62,10 +72,12 @@ private:
             if (r - l > n / 2 && (l == 0 || r == n)) {
                 int a = l ? 0 : r, b = l ? l : n;
                 fold(res, v, a, b);
+                reflect(i, res, b - a);
                 return op(front_prod[i], inv(res));
             }
         }
         fold(res, v, l, r);
+        reflect(i, res, r - l);
         return res;
     }
     void pull(int i) {
@@ -90,6 +102,7 @@ private:
         tag.insert(tag.begin() + i, k);
         pos.insert(pos.begin() + i + 1, end);
         front_prod.insert(front_prod.begin() + i, e());
+        if constexpr (has_lazy) lazy.emplace(lazy.begin() + i);
         if constexpr (!Commutative) back_prod.insert(back_prod.begin() + i, e());
     }
     void close(int i) {
@@ -99,6 +112,7 @@ private:
         tag.erase(tag.begin() + i);
         pos.erase(pos.begin() + i + 1);
         front_prod.erase(front_prod.begin() + i);
+        if constexpr (has_lazy) lazy.erase(lazy.begin() + i);
         if constexpr (!Commutative) back_prod.erase(back_prod.begin() + i);
     }
     // 小さなブロックは隣と結合し、B を超えたら二分する。
@@ -134,6 +148,7 @@ private:
     }
     void flip_blocks(int l, int r) {
         int n = r - l;
+        if constexpr (has_lazy) invert(lazy.begin() + l, lazy.begin() + r);
         for (int i = 0; i < n / 2; ++i) {
             int x = tag[l + i];
             tag[l + i] = ~tag[r - 1 - i];
@@ -173,7 +188,7 @@ private:
         b.swap(tmp);
     }
 public:
-    explicit ReversibleBlockSequence(const vector<T>& a) {
+    explicit BlockSequenceBase(const vector<T>& a) {
         int n = (int)a.size(), width = B * 3 / 4;
         int count = n ? (n - 1) / width + 1 : 0;
         for (int i = 0; i < count; ++i) {
@@ -188,11 +203,14 @@ public:
     T get(int p) const {
         assert(0 <= p && p < size());
         int i = locate(p).first;
-        return pool[index(i)][offset(i, p)];
+        T x = pool[index(i)][offset(i, p)];
+        reflect(i, x, 1);
+        return x;
     }
     void set(int p, T x) {
         assert(0 <= p && p < size());
         int i = locate(p).first;
+        push(i);
         pool[index(i)][offset(i, p)] = x;
         pull(i);
     }
@@ -201,6 +219,7 @@ public:
         assert(0 <= p && p <= size());
         if (empty()) open(0, 0);
         int i = p == size() ? (int)tag.size() - 1 : locate(p).first;
+        push(i);
         auto& v = pool[index(i)];
         int k = tag[i] < 0 ? pos[i + 1] - p : p - pos[i];
         v.insert(v.begin() + k, x);
@@ -211,6 +230,7 @@ public:
     void erase(int p) {
         assert(0 <= p && p < size());
         int i = locate(p).first;
+        push(i);
         auto& v = pool[index(i)];
         v.erase(v.begin() + offset(i, p));
         for (int j = i + 1; j < (int)pos.size(); ++j) --pos[j];
@@ -239,6 +259,7 @@ public:
         auto [i, j] = locate(l, r - 1);
         auto& a = pool[index(i)];
         if (i == j) {
+            if constexpr (!Commutative) push(i);
             int start = tag[i] < 0 ? pos[i + 1] - r : l - pos[i];
             invert(a.begin() + start, a.begin() + start + (r - l));
             if constexpr (!Commutative) pull(i);
@@ -247,6 +268,8 @@ public:
         mirror(pos.data() + i + 1, j - i, unsigned(l) + r);
         int x = l - pos[i], y = pos[j + 1] - r;
         if (!x && !y) return flip_blocks(i, j + 1);
+        push(i);
+        push(j);
         auto& b = pool[index(j)];
         int u = (int)a.size() - x, v = (int)b.size() - y;
         if (tag[i] >= 0 && tag[j] >= 0) swap_reversed(i, a, x, b, v);
@@ -273,3 +296,13 @@ public:
         fix(i);
     }
 };
+}
+
+// 区間反転と挿入・削除ができる数列。要素数は int に収まること。
+// T は要素と区間積の型。
+// op は結合的、e() は単位元。op, e, inv は関数やキャプチャなしラムダを直接指定する。
+// op が可換なら第4テンプレート引数に true を指定できる（既定は false）。
+// 可換群なら第5テンプレート引数に op(x, inv(x)) == e() を満たす逆元関数 inv を指定できる。
+// inv 指定時は補区間や両端のブロックの積を含め、中間計算でも op と inv が定義されていること。
+template <class T, auto op, auto e, bool Commutative = false, auto inv = nullptr>
+using ReversibleBlockSequence = inner::BlockSequenceBase<T, op, e, Commutative, inv, void>;

@@ -1,4 +1,5 @@
 #pragma once
+#include "library/inner/inner-mapping.hpp"
 #include "library/rbst/rbst-base.hpp"
 
 template <typename T, typename E>
@@ -13,7 +14,8 @@ struct LazyReversibleRBSTNode {
         : l(), r(), key(t), sum(t), lazy(e), cnt(1), rev(false) {}
 };
 
-template <typename T, typename E, T (*f)(T, T), T (*g)(T, E), E (*h)(E, E),
+// g(x, f) または g(x, f, len)。len は要素なら1、部分木の積ならその要素数。
+template <typename T, typename E, T (*f)(T, T), auto g, E (*h)(E, E),
     T (*ts)(T)>
 struct LazyReversibleRBST : RBSTBase<LazyReversibleRBSTNode<T, E>> {
     using Node = LazyReversibleRBSTNode<T, E>;
@@ -81,8 +83,9 @@ protected:
     void propagate(Ptr t, const E &x) {
         if (!t) return;
         t->lazy = h(t->lazy, x);
-        t->key = g(t->key, x);
-        t->sum = g(t->sum, x);
+        constexpr auto mapped = inner::mapping_with_length<g, T, E>;
+        t->key = mapped(t->key, x, 1);
+        t->sum = mapped(t->sum, x, t->cnt);
     }
 };
 

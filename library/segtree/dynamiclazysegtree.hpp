@@ -1,25 +1,28 @@
 #pragma once
+#include "library/inner/inner-mapping.hpp"
 
 // 更新端点で分かれた区間の開始位置をキーにした Patricia Trie。長さ N >= 0。
 // init(l, r) は初期状態の [l, r) の積。init(l, r) == op(init(l, m), init(m, r))。
+// mapping(f, x) または mapping(f, x, len)。len は積 x の区間長で、型は Index。
 // op は非可換でもよい。作用は op に分配でき、composition(f, g) は g の後に f を適用する合成。
 // 区間数 M <= 2^30。葉 M 個、内部節点 max(0, M-1) 個。取得・境界探索では分割しない。
 // 各操作 O(log(N+1))（vector 拡張は償却）。all_prod は O(1)。
 template <class S, S (*op)(S, S), S (*e)(), class F,
-    S (*mapping)(F, S), F (*composition)(F, F), F (*id)(),
+    auto mapping, F (*composition)(F, F), F (*id)(),
     auto init, class Index = long long>
 struct dynamic_lazy_segtree {
 private:
     static_assert(is_same_v<Index, int> || is_same_v<Index, long long>);
+    static constexpr auto map_value = inner::mapping_with_length<mapping, F, S, Index>;
     struct Node {
         Index key; // 葉の開始位置、または右部分木の最小キー。
         int link; // 左の子の添字（葉は 0）。未伝播の作用があればビット反転して保持。
         S val;
         F tag;
         int child() const { return link < 0 ? ~link : link; }
-        S mapped(S x) const { return link < 0 ? mapping(tag, x) : x; }
-        void apply(const F& f) {
-            val = mapping(f, val);
+        S mapped(S x, Index len) const { return link < 0 ? map_value(tag, x, len) : x; }
+        void apply(const F& f, Index len) {
+            val = map_value(f, val, len);
             defer(f);
         }
         void defer(const F& f) {
@@ -33,20 +36,20 @@ private:
     vector<Node> t;
     Index n;
 
-    void push(int k) {
+    void push(int k, Index a, Index b) {
         if (t[k].link >= 0) return;
         int c = t[k].link = ~t[k].link;
-        t[c].apply(t[k].tag);
-        t[c + 1].apply(t[k].tag);
+        t[c].apply(t[k].tag, t[k].key - a);
+        t[c + 1].apply(t[k].tag, b - t[k].key);
     }
     void pull(int k) {
         int c = t[k].link;
         t[k].val = op(t[c].val, t[c + 1].val);
     }
-    void rotate(int k, Index a, int c, Index m, bool right) {
+    void rotate(int k, Index a, Index b, int c, Index m, bool right) {
         // 高い分岐を根に上げ、内側の 2 部分木だけを再結合する。
         int s = c + right;
-        push(s);
+        push(s, right ? m : a, right ? b : m);
         int p = t[s].link, inner = p + !right;
         Index split = t[s].key;
         t[s] = t[inner];
@@ -54,16 +57,16 @@ private:
         t[inner].link = c;
         t[k].key = split;
         t[k].link = p;
-        join(inner, right ? a : split);
+        join(inner, right ? a : split, right ? split : b);
     }
     // 最上位の相違ビットで左右に分かれるよう、隣接する 2 本の Trie を結合する。
-    void join(int k, Index a) {
+    void join(int k, Index a, Index b) {
         int c = t[k].link;
         Index m = t[k].key, l = t[c].key, r = t[c + 1].key;
         // 昇順の 3 キーでは隣接する 2 組の最上位相違ビットは異なる。
         bool right = (m ^ r) > (a ^ m);
         if (right || (a ^ l) > (l ^ m)) [[unlikely]] {
-            rotate(k, a, c, m, right);
+            rotate(k, a, b, c, m, right);
         }
         pull(k);
     }
@@ -78,11 +81,11 @@ private:
     template <bool Set>
     using Change = conditional_t<Set, S, F>;
     template <bool Set>
-    static void change(Node& v, const Change<Set>& x) {
+    static void change(Node& v, const Change<Set>& x, Index len) {
         if constexpr (Set) {
             v.val = x;
             v.link = 0;
-        } else v.apply(x);
+        } else v.apply(x, len);
     }
     // [a, b) のうち左端側なら [p, b)、右端側なら [a, p) を更新する。
     // 分岐ビットは降りるたびに小さくなるので、経路長は添字のビット数以下。
@@ -90,7 +93,7 @@ private:
     struct Path {
         int k;
         Index a, b, p;
-        struct Entry { int parent; Index start; };
+        struct Entry { int parent; Index start, end; };
         Entry stack[numeric_limits<Index>::digits];
         int len = 0;
 
@@ -102,15 +105,16 @@ private:
             Index m = u.key;
             bool right = Left ? p >= m : p > m;
             Node& other = v[c + !right];
+            Index other_len = right ? m - a : b - m;
             if (u.link < 0) {
                 u.link = c;
-                if (right != Left) other.apply(composition(x, u.tag));
-                else other.apply(u.tag);
+                if (right != Left) other.apply(composition(x, u.tag), other_len);
+                else other.apply(u.tag, other_len);
                 // 部分更新する子の val は帰りに作り直す。境界が一致する場合だけ今必要。
-                if (p == m) v[c + right].apply(u.tag);
+                if (p == m) v[c + right].apply(u.tag, right ? b - m : m - a);
                 else v[c + right].defer(u.tag);
-            } else if (right != Left) other.apply(x);
-            stack[len++] = {k, a};
+            } else if (right != Left) other.apply(x, other_len);
+            stack[len++] = {k, a, b};
             k = c + right;
             if (right) a = m;
             else b = m;
@@ -121,9 +125,9 @@ private:
     void unwind(Path<Left>& path, const F& x) {
         edit<false>(path.k, path.a, path.b, Left ? path.p : path.a, Left ? path.b : path.p, x);
         while (path.len) {
-            auto [k, a] = path.stack[--path.len];
+            auto [k, a, b] = path.stack[--path.len];
             Index old = t[k].key;
-            join(k, a);
+            join(k, a, b);
             // 分岐位置が変わらなければ、祖先の分岐も変わらない。
             if (t[k].key == old) break;
         }
@@ -132,17 +136,17 @@ private:
     template <bool Set>
     void edit(int k, Index a, Index b, Index l, Index r, const Change<Set>& x) {
         if (a == l && b == r) {
-            change<Set>(t[k], x);
+            change<Set>(t[k], x, r - l);
             return;
         }
         int c = t[k].child();
         if (!c) {
             Node old = t[k];
             auto piece = [&](Index lo, Index hi) {
-                return Node{lo, old.link, old.mapped(init(lo, hi)), old.tag};
+                return Node{lo, old.link, old.mapped(init(lo, hi), hi - lo), old.tag};
             };
             Node mid = piece(l, r);
-            change<Set>(mid, x);
+            change<Set>(mid, x, r - l);
             if (l == a) branch(k, r, mid, piece(r, b));
             else if (r == b) branch(k, l, piece(a, l), mid);
             else {
@@ -150,14 +154,14 @@ private:
                 int j = t[k].link + 1;
                 branch(j, r, mid, piece(r, b));
                 pull(j);
-                join(k, a);
+                join(k, a, b);
                 return;
             }
             pull(k);
             return;
         }
         Index m = t[k].key;
-        push(k);
+        push(k, a, b);
         if (r <= m) edit<Set>(c, a, m, l, r, x);
         else if (l >= m) edit<Set>(c + 1, m, b, l, r, x);
         else if constexpr (!Set) {
@@ -171,7 +175,7 @@ private:
             unwind(left, x);
             unwind(right, x);
         }
-        join(k, a);
+        join(k, a, b);
     }
     // 取得では木に書き戻さず、祖先の作用を上から合成しながら兄弟の積を集める。
     template <bool Left>
@@ -181,8 +185,10 @@ private:
         S acc = e();
         F up = id();
         bool pending = false;
-        S mapped(S x) const { return pending ? mapping(up, x) : x; }
-        void add(S x) { acc = Left ? op(mapped(x), acc) : op(acc, mapped(x)); }
+        void add(S x, Index len) {
+            if (pending) x = map_value(up, x, len);
+            acc = Left ? op(x, acc) : op(acc, x);
+        }
         bool step(const Node* v) {
             const auto& u = v[k];
             int c = u.child();
@@ -192,15 +198,16 @@ private:
                 pending = true;
             }
             bool right = Left ? p >= u.key : p > u.key;
-            if (right != Left) add(v[c + Left].val);
+            if (right != Left) add(v[c + Left].val, Left ? b - u.key : u.key - a);
             if (right) a = u.key;
             else b = u.key;
             k = c + right;
             return true;
         }
         S finish(const Node* v) {
-            if (p == (Left ? a : b)) add(v[k].val);
-            else add(v[k].mapped(Left ? init(p, b) : init(a, p)));
+            Index len = Left ? b - p : p - a;
+            if (p == (Left ? a : b)) add(v[k].val, len);
+            else add(v[k].mapped(Left ? init(p, b) : init(a, p), len), len);
             return acc;
         }
     };
@@ -217,11 +224,11 @@ private:
         const auto& v = t[k];
         if (l == a && r == b) return v.val;
         int c = v.child();
-        if (!c) return v.mapped(init(l, r));
+        if (!c) return v.mapped(init(l, r), r - l);
         Index m = v.key;
-        if (r <= m) return v.mapped(query(c, a, m, l, r));
-        if (l >= m) return v.mapped(query(c + 1, m, b, l, r));
-        return v.mapped(query_edges(c, a, m, b, l, r));
+        if (r <= m) return v.mapped(query(c, a, m, l, r), r - l);
+        if (l >= m) return v.mapped(query(c + 1, m, b, l, r), r - l);
+        return v.mapped(query_edges(c, a, m, b, l, r), r - l);
     }
     // pos から進めるだけ進む。大きな葉の内部で止まるときだけ二分探索する。
     template <bool Right, class G>
@@ -230,8 +237,9 @@ private:
         bool whole = pos == (Right ? a : b);
         auto append = [&](S x) { return Right ? op(acc, x) : op(x, acc); };
         if (whole || !v.child()) {
-            S x = whole ? v.val : v.mapped(Right ? init(pos, b) : init(a, pos));
-            S next = append(mapping(up, x));
+            Index len = Right ? b - pos : pos - a;
+            S x = whole ? v.val : v.mapped(Right ? init(pos, b) : init(a, pos), len);
+            S next = append(map_value(up, x, len));
             if (g(next)) {
                 pos = Right ? b : a;
                 acc = next;
@@ -244,7 +252,7 @@ private:
             while (hi - lo > 1) {
                 Index mid = lo + (hi - lo) / 2;
                 S x = Right ? init(pos, pos + mid) : init(pos - mid, pos);
-                if (g(append(mapping(up, x)))) lo = mid;
+                if (g(append(map_value(up, x, mid)))) lo = mid;
                 else hi = mid;
             }
             pos += Right ? lo : -lo;

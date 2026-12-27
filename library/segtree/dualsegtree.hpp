@@ -1,7 +1,11 @@
 #pragma once
+#include "library/inner/inner-mapping.hpp"
+
+// mapping(f, x) または mapping(f, x, len)。個々の要素にだけ作用するので len は常に1。
 template <class S, class F, auto mapping, auto composition, auto id>
 struct dual_segtree {
 private:
+    static constexpr auto mapped = inner::mapping_with_length<mapping, F, S>;
     static constexpr int bits = 3;
     static constexpr unsigned B = 1u << bits;
     static constexpr int max_height = (bit_width(~0u) + bits - 1) / bits;
@@ -19,7 +23,7 @@ private:
     }
     void apply_range(int h, unsigned l, unsigned r, const F& f) {
         if (h == 0) {
-            for (unsigned i = l; i < r; ++i) val[i] = mapping(f, val[i]);
+            for (unsigned i = l; i < r; ++i) val[i] = mapped(f, val[i], 1);
         } else {
             for (unsigned i = l; i < r; ++i) update(base[h] + i, f);
         }
@@ -36,7 +40,7 @@ private:
         unsigned count = h == 1 ? (unsigned)n : base[h] - base[h - 1];
         if (l + B > count) return apply_range(h - 1, l, count, f);
         if (h == 1) {
-            for (size_t j = 0; j < B; ++j) val[l + j] = mapping(f, val[l + j]);
+            for (size_t j = 0; j < B; ++j) val[l + j] = mapped(f, val[l + j], 1);
         } else {
             l += base[h - 1];
             for (size_t j = 0; j < B; ++j) lazy[l + j] = composition(f, lazy[l + j]);
@@ -90,7 +94,7 @@ public:
     // 全要素に O(1) で適用する。
     void apply_all(const F& f) {
         if (height) update(base[height], f);
-        else if (n) val[0] = mapping(f, val[0]);
+        else if (n) val[0] = mapped(f, val[0], 1);
     }
     S get(int p) {
         assert(0 <= p && p < n);
@@ -99,7 +103,7 @@ public:
         for (int h = 1; h <= height; ++h) {
             p >>= bits;
             unsigned i = base[h] + p;
-            if (has_lazy[i]) x = mapping(lazy[i], x);
+            if (has_lazy[i]) x = mapped(lazy[i], x, 1);
         }
         return x;
     }

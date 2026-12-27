@@ -1,11 +1,13 @@
 #pragma once
+#include "library/inner/inner-mapping.hpp"
 
 // 完全永続遅延セグ木。Root は同じ木の initial_root() または更新の戻り値を使う。
+// mapping(f, x) または mapping(f, x, len)。len は積 x に含まれる要素数（int）。
 // op は非可換でもよい。作用は op に分配でき、composition(f, g) は g の後に f を適用する合成。
 // 構築 O(N)、更新・区間コピー・取得・境界探索 O(log(N+1))（vector 拡張は償却）、all_prod は O(1)。
 // 更新 Q 回で O(N + Q log(N+1)) 空間。取得・境界探索では節点を作らない。節点数は int の範囲内とする。
 template <class S, S (*op)(S, S), S (*e)(), class F,
-    S (*mapping)(F, S), F (*composition)(F, F), F (*id)()>
+    auto mapping, F (*composition)(F, F), F (*id)()>
 struct persistent_lazy_segtree {
     // 遅延作用を節点への参照に持たせる。同じ節点を異なる作用で共有できる。
     struct Root {
@@ -35,13 +37,18 @@ private:
         t.push_back(u);
         return {int(t.size()) - 1, id()};
     }
-    Root join(Root x, Root y) {
-        return add({op(all_prod(x), all_prod(y)), x, y});
+    S value(Root x, int len) const {
+        const S& v = t[x.index()].val;
+        if (x.k >= 0) return v;
+        return inner::mapping_with_length<mapping, F, S>(x.tag, v, len);
+    }
+    Root join(Root x, Root y, int len) {
+        return add({op(value(x, len / 2), value(y, len - len / 2)), x, y});
     }
     Root build(const vector<S>& v, int a, int b) {
         if (b - a <= 1) return add({a == b ? e() : v[a], {-1, id()}, {-1, id()}});
         int m = a + (b - a) / 2;
-        return join(build(v, a, m), build(v, m, b));
+        return join(build(v, a, m), build(v, m, b), b - a);
     }
     // 両端が分かれた後は、左側では [p, b)、右側では [a, p) を処理する。
     // 端点を含む子が右かどうかと Left が異なるとき、兄弟は丸ごと区間内。
@@ -49,7 +56,7 @@ private:
     struct Path {
         Root x, src;
         int a, b, p;
-        struct Step { Root other{0, id()}; bool right; };
+        struct Step { Root other{0, id()}; bool right; int width; };
         Step path[numeric_limits<int>::digits];
         int len = 0;
 
@@ -69,7 +76,7 @@ private:
                 if (right != Left) other = right ? u : v;
                 src = right ? v : u;
             } else if (right != Left) other = mapped(other, f);
-            path[len++] = {other, right};
+            path[len++] = {other, right, b - a};
             if (right) a = m;
             else b = m;
             return true;
@@ -78,8 +85,8 @@ private:
             if constexpr (Copy) x = src;
             else x = mapped(x, f);
             while (len) {
-                auto [other, right] = path[--len];
-                x = right ? seg.join(other, x) : seg.join(x, other);
+                auto [other, right, width] = path[--len];
+                x = right ? seg.join(other, x, width) : seg.join(x, other, width);
             }
             return x;
         }
@@ -105,7 +112,7 @@ private:
             lo = left.finish(*this, f);
             hi = right.finish(*this, f);
         }
-        return join(lo, hi);
+        return join(lo, hi, b - a);
     }
     template <bool Left>
     struct Fold {
@@ -118,7 +125,7 @@ private:
             int m = a + (b - a) / 2;
             bool right = Left ? p >= m : p > m;
             auto [lo, hi] = seg.children(x);
-            if (right != Left) append(seg.all_prod(Left ? hi : lo));
+            if (right != Left) append(Left ? seg.value(hi, b - m) : seg.value(lo, m - a));
             x = right ? hi : lo;
             if (right) a = m;
             else b = m;
@@ -141,18 +148,18 @@ private:
                 while (left.step(*this) && right.step(*this)) {}
                 while (left.step(*this)) {}
                 while (right.step(*this)) {}
-                left.append(all_prod(left.x));
-                right.append(all_prod(right.x));
+                left.append(value(left.x, left.b - left.a));
+                right.append(value(right.x, right.b - right.a));
                 return op(left.acc, right.acc);
             }
         }
-        return all_prod(x);
+        return value(x, b - a);
     }
     // pos から探索方向に進み、初めて g が偽になる要素の手前で止まる。
     template <bool Right, class G>
     bool search(Root x, int a, int b, int& pos, S& acc, G& g) const {
         if (pos == (Right ? a : b)) {
-            S next = Right ? op(acc, all_prod(x)) : op(all_prod(x), acc);
+            S next = Right ? op(acc, value(x, b - a)) : op(value(x, b - a), acc);
             if (g(next)) {
                 acc = next;
                 pos = Right ? b : a;
@@ -202,10 +209,7 @@ public:
         assert(0 <= l && l <= r && r <= n);
         return l == r ? e() : query(x, 0, n, l, r);
     }
-    S all_prod(Root x) const {
-        const S& v = t[x.index()].val;
-        return x.k < 0 ? mapping(x.tag, v) : v;
-    }
+    S all_prod(Root x) const { return value(x, n); }
 
     // g(e()) は true、区間を広げて一度 false になれば以降も false とする。
     // g(prod(x, l, r)) が true となる最大の r を返す。

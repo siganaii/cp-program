@@ -1,9 +1,12 @@
 #pragma once
+#include "library/inner/inner-mapping.hpp"
+// mapping(f, x) または mapping(f, x, len) を指定する。両方呼べる場合は3引数を優先する。
+// len は積 x に含まれる実際の要素数。右端の余白は数えず、単一要素では1。
 template <class S,
     S (*op)(S, S),
     S (*e)(),
     class F,
-    S (*mapping)(F, S),
+    auto mapping,
     F (*composition)(F, F),
     F (*id)()>
 struct lazy_segtree {
@@ -30,9 +33,15 @@ private:
     void update(int h, int k) {
         d[base[h] + k] = block_prod<B>(base[h - 1] + k * B);
     }
-    void all_apply(int i, F f) {
-        d[i] = mapping(f, d[i]);
-        if (i < base[0]) {
+    static constexpr auto mapped = inner::mapping_with_length<mapping, F, S>;
+    int length(int h, int k) const {
+        long long width = 1LL << (h * bits);
+        return int(min(width, n - k * width));
+    }
+    void all_apply(int h, int k, F f) {
+        int i = base[h] + k;
+        d[i] = mapped(f, d[i], length(h, k));
+        if (h) {
             lz[i] = composition(f, lz[i]);
             pending[i] = 1;
         }
@@ -44,19 +53,19 @@ private:
         if (first + B > count[h]) {
             // mapping(f, e()) == e() は仮定しない。
             for (int j = 0; j < count[h] - first; ++j)
-                all_apply(start + j, actions[j >= cut]);
+                all_apply(h, first + j, actions[j >= cut]);
             return;
         }
         if (h) {
             for (int j = 0; j < B; ++j) {
                 const F& f = actions[j >= cut];
-                d[start + j] = mapping(f, d[start + j]);
+                d[start + j] = mapped(f, d[start + j], length(h, first + j));
                 lz[start + j] = composition(f, lz[start + j]);
             }
             fill_n(pending.begin() + start, B, 1);
         } else {
             for (int j = 0; j < B; ++j)
-                d[start + j] = mapping(j < cut ? before : after, d[start + j]);
+                d[start + j] = mapped(j < cut ? before : after, d[start + j], 1);
         }
     }
     void push(int h, int k) {
@@ -73,11 +82,11 @@ private:
         for (int i = h + 1; i <= height; ++i) update(i, node(p, i));
     }
     // 祖先の作用ほど新しい。木には書き戻さず、下から順に積に適用する。
-    S ascend(int h, int k, S x) const {
+    S ascend(int h, int k, S x, int len) const {
         while (h < height) {
             k >>= bits;
             int i = base[++h] + k;
-            if (pending[i]) x = mapping(lz[i], x);
+            if (pending[i]) x = mapped(lz[i], x, len);
         }
         return x;
     }
@@ -96,7 +105,7 @@ private:
                 pending[k] = 0;
             } else {
                 for (int j = Left ? cut : 0; j < (Left ? B : cut); ++j)
-                    all_apply(base[i - 1] + first + j, f);
+                    all_apply(i - 1, first + j, f);
             }
         }
         for (int i = low + 1; i <= h; ++i) update(i, node(p, i));
@@ -176,7 +185,7 @@ public:
     }
     S get(int p) const {
         assert(0 <= p && p < n);
-        return ascend(0, p, d[base[0] + p]);
+        return ascend(0, p, d[base[0] + p], 1);
     }
     // [l, r) の積。空区間なら e() を返す。
     S prod(int l, int r) const {
@@ -192,7 +201,7 @@ public:
             y = node(r - 1, h);
         }
         auto row = d.begin() + base[h];
-        if (x == y) return ascend(h, x, row[x]);
+        if (x == y) return ascend(h, x, row[x], r - l);
         S left = row[x], right = row[y];
         // 親が異なる間は左右を別々に集計する。端点の下位 (h+1)*bits ビットが
         // すべて 0 なら、その側は親全体が入るので作用適用済みの値を使える。
@@ -208,38 +217,40 @@ public:
             y >>= bits;
             row = d.begin() + base[++h];
             if (!(l & mask)) left = row[x];
-            else if (pending[base[h] + x]) left = mapping(lz[base[h] + x], left);
+            else if (pending[base[h] + x])
+                left = mapped(lz[base[h] + x], left, (mask + 1) - (l & mask));
             if (!(r & mask)) right = row[y];
-            else if (pending[base[h] + y]) right = mapping(lz[base[h] + y], right);
+            else if (pending[base[h] + y])
+                right = mapped(lz[base[h] + y], right, r & mask);
             mask = (mask << bits) | (B - 1);
         }
         for (int j = x + 1; j < y; ++j) left = op(left, row[j]);
-        return ascend(h, x, op(left, right));
+        return ascend(h, x, op(left, right), r - l);
     }
     S all_prod() const { return d[0]; }
 
     void apply(int p, F f) {
         assert(0 <= p && p < n);
         push_path(p, 0);
-        all_apply(base[0] + p, f);
+        all_apply(0, p, f);
         pull_path(p, 0);
     }
     // [l, r) に f を適用する。composition(f, g) は g の後に f を適用する合成。
     void apply(int l, int r, F f) {
         assert(0 <= l && l <= r && r <= n);
         if (l == r) return;
-        if (l == 0 && r == n) return all_apply(0, f);
+        if (l == 0 && r == n) return all_apply(height, 0, f);
         if (r - l > B) prefetch(l, r);
         int h = common_height(l, r);
         push_path(l, h);
         if (r - l == (1LL << (h * bits))) {
-            all_apply(base[h] + node(l, h), f);
+            all_apply(h, node(l, h), f);
         } else {
             push(h, node(l, h));
             --h;
             int a = countr_zero(unsigned(l)) / bits, b = countr_zero(unsigned(r)) / bits;
             int x = node(l, h) + (a < h), y = node(r, h);
-            for (int j = x; j < y; ++j) all_apply(base[h] + j, f);
+            for (int j = x; j < y; ++j) all_apply(h, j, f);
             apply_edge<true>(l, a, h, f);
             apply_edge<false>(r - 1, b, h, f);
         }
