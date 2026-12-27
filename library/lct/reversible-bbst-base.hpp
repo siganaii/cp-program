@@ -11,6 +11,7 @@ struct ReversibleBBST : Tree {
         t->SUM = ts(t->SUM);
         t->rev ^= true;
     }
+    // 0 <= a <= b <= size(t)。[a, b) の左からの積。空区間なら T()。
     T fold(Ptr &t, int a, int b) {
         auto x = split(t, a);
         auto y = split(x.second, b - a);
@@ -18,6 +19,7 @@ struct ReversibleBBST : Tree {
         t = merge(x.first, merge(y.first, y.second));
         return ret;
     }
+    // 0 <= a <= b <= size(t)。[a, b) を反転する。
     void reverse(Ptr &t, int a, int b) {
         auto x = split(t, a);
         auto y = split(x.second, b - a);
