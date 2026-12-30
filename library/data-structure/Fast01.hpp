@@ -56,6 +56,21 @@ private:
         return (b << 6) + offset(x, rev);
     }
 
+    template<int h>
+    int xor_block(int k) const {
+        const auto& v = level(h);
+        int b = k >> 6;
+        if (!v[b]) {
+            if constexpr (h == 5) return -1;
+            else {
+                if (h + 1 >= height()) return -1;
+                b = xor_block<h + 1>(b);
+                if (b < 0) return -1;
+            }
+        }
+        return (b << 6) + argmin_xor_word(v[b], k & 63);
+    }
+
 public:
     Fast01() : N(0), B(0), SB(0) {}
     Fast01(int n) { build(n); }
@@ -133,6 +148,26 @@ public:
     void add(int k, int x) {
         if (x == 1) set1(k);
         else if (x == -1) set0(k);
+    }
+
+    // x != 0, 0 <= k < 64。立っているビットのうち i ^ k が最小の位置 i。
+    static int argmin_xor_word(u64 x, int k) {
+        if (!(x & (x - 1))) return __builtin_ctzll(x);
+        if (x >> k & 1) return k;
+        // ビット位置 i を i ^ k に並べ替える。
+        auto permute = [&](int s) {
+            u64 mask = ~0ULL / ((1ULL << s) + 1);
+            int d = k & s;
+            x = ((x & mask) << d) | ((x & ~mask) >> d);
+        };
+        permute(32); permute(16); permute(8);
+        permute(4); permute(2); permute(1);
+        return __builtin_ctzll(x) ^ k;
+    }
+
+    // 0 <= k < N。i ^ k が最小の 1 の位置 i。存在しないなら -1。
+    int argmin_xor(int k) const {
+        return xor_block<0>(k);
     }
 
     // 0 <= k < N。rev が false なら k 以上で最小、true なら k 以下で最大の 1 の位置。
