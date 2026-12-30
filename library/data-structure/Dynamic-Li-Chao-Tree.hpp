@@ -23,9 +23,16 @@ struct Dynamic_LiChao_Tree {
     struct Node {
         int fid;
         int l, r;
+        int seg = -1;
+    };
+
+    struct Segment {
+        long long l, r;
+        int fid, next = -1;
     };
 
     vector<Node> pool;
+    vector<Segment> segments;
     long long L, R;
 
     Dynamic_LiChao_Tree(long long left, long long right) : L(left), R(right) {}
@@ -40,6 +47,7 @@ struct Dynamic_LiChao_Tree {
     void reset() {
         funcs.clear();
         pool.clear();
+        segments.clear();
     }
 
     np new_root() const { return -1; }
@@ -66,11 +74,16 @@ struct Dynamic_LiChao_Tree {
         return add_segment(root, xl, xr, register_func(f));
     }
 
-    // (値・関数番号)。x を覆う関数がなければ (±INFINTY, -1)。
+    // (最適値, その値をとる関数の番号)。同値ならどの番号を返すかは保証しない。
+    // x を覆う関数がなければ (±INFINTY, -1)。
     pair<T, int> query(np root, long long x) {
         assert(L <= x && x < R);
         long long l = L, r = R;
         pair<T, int> best{MINIMIZE ? INFINTY : -INFINTY, -1};
+        auto consider = [&](int fid) {
+            T y = evaluate(funcs[fid], x);
+            if (best.second == -1 || better(y, best.first)) best = {y, fid};
+        };
         while (root != -1) {
             Node node = pool[root];
             long long m = mid(l, r);
@@ -78,16 +91,25 @@ struct Dynamic_LiChao_Tree {
             root = right ? node.r : node.l;
             l = right ? m : l;
             r = right ? r : m;
-            if (node.fid == -1) continue;
-            pair<T, int> cur{evaluate(funcs[node.fid], x), node.fid};
-            if (best.second == -1) best = cur;
-            else if constexpr (MINIMIZE) best = min(best, cur);
-            else best = max(best, cur);
+            if (node.fid != -1) consider(node.fid);
+            for (int i = node.seg; i != -1; i = segments[i].next) {
+                const Segment& s = segments[i];
+                if ((unsigned long long)x - s.l < (unsigned long long)s.r - s.l) consider(s.fid);
+            }
         }
         return best;
     }
 
 private:
+    static bool better(const T& a, const T& b) {
+        if constexpr (MINIMIZE) return a < b;
+        else return a > b;
+    }
+
+    bool better_at(int fid, int gid, long long x) {
+        return better(evaluate(funcs[fid], x), evaluate(funcs[gid], x));
+    }
+
     static long long mid(long long l, long long r) {
         // r - l が符号付き 64 bit に収まらない場合も切り捨てる。
         return l + (long long)(((unsigned long long)r - l) >> 1);
@@ -107,7 +129,8 @@ private:
         if (c == -1) return new_node(node);
         if constexpr (PERSISTENT) {
             const Node& old = pool[c];
-            if (old.fid != node.fid || old.l != node.l || old.r != node.r) return new_node(node);
+            if (old.fid != node.fid || old.l != node.l || old.r != node.r || old.seg != node.seg)
+                return new_node(node);
         } else {
             pool[c] = node;
         }
@@ -115,17 +138,73 @@ private:
     }
 
     np add_segment(np root, long long xl, long long xr, int fid) {
-        if (xl >= xr || xr <= L || R <= xl) return root;
+        xl = max(xl, L);
+        xr = min(xr, R);
+        if (xl >= xr) return root;
         return add_segment_rec(root, xl, xr, fid, L, R);
     }
 
-    np add_segment_rec(np c, long long xl, long long xr, int fid, long long l, long long r) {
-        if (xl <= l && r <= xr) return add_line(c, fid, l, r);
-        Node node = c == -1 ? Node{-1, -1, -1} : pool[c];
-        long long m = mid(l, r);
-        if (xl < m) node.l = add_segment_rec(node.l, xl, xr, fid, l, m);
-        if (xr > m) node.r = add_segment_rec(node.r, xl, xr, fid, m, r);
+    // [l, r) の両端で fid が gid に勝てなければ、内部でも改善しない。
+    bool dominated(int fid, int gid, long long l, long long r) {
+        return !better_at(fid, gid, l) && !better_at(fid, gid, r - 1);
+    }
+
+    np store_segment(np c, Node node, Segment s) {
+        node.seg = (int)segments.size();
+        segments.push_back(s);
         return update(c, node);
+    }
+
+    np add_segment_rec(np c, long long xl, long long xr, int fid, long long l, long long r) {
+        np root = c;
+        while (true) {
+            if (xl == l && xr == r) {
+                c = add_line(c, fid, l, r);
+                break;
+            }
+            Node node = c == -1 ? Node{-1, -1, -1} : pool[c];
+            if (node.fid != -1 && dominated(fid, node.fid, xl, xr)) return root;
+            if (node.seg == -1) {
+                c = store_segment(c, node, {xl, xr, fid});
+                break;
+            }
+            const Segment& s = segments[node.seg];
+            if (s.l <= xl && xr <= s.r && dominated(fid, s.fid, xl, xr)) return root;
+            if (xl <= s.l && s.r <= xr && dominated(s.fid, fid, s.l, s.r)) {
+                if constexpr (PERSISTENT) return store_segment(c, node, {xl, xr, fid, s.next});
+                segments[node.seg] = {xl, xr, fid, s.next};
+                return root;
+            }
+            // 上位では 1 本、定義域の 1/4096 以下の区間では最大 4 本をまとめて保持する。
+            if ((unsigned long long)r - l <= (((unsigned long long)R - L) >> 12)) {
+                int count = 1;
+                for (int i = s.next; i != -1; i = segments[i].next) ++count;
+                if (count < 4) {
+                    c = store_segment(c, node, {xl, xr, fid, node.seg});
+                    break;
+                }
+            }
+
+            long long m = mid(l, r);
+            if (xl < m && m < xr) {
+                node.l = add_segment_rec(node.l, xl, m, fid, l, m);
+                if constexpr (!PERSISTENT) pool[c].l = node.l;
+                xl = m;
+            }
+            bool right = xl >= m;
+            if (right) l = m;
+            else r = m;
+            int& child = right ? node.r : node.l;
+            // 非永続で子が既にあれば、親の更新が不要なのでそのまま降りる。
+            if (!PERSISTENT && child != -1) {
+                c = child;
+                continue;
+            }
+            child = add_segment_rec(child, xl, xr, fid, l, r);
+            c = update(c, node);
+            break;
+        }
+        return PERSISTENT || root == -1 ? c : root;
     }
 
     np add_line(np c, int fid, long long l, long long r) {
@@ -133,23 +212,17 @@ private:
         np root = c;
         while (true) {
             Node node = pool[c];
-            auto better = [&](long long x) {
-                FUNC& f = funcs[fid];
-                FUNC& g = funcs[node.fid];
-                if constexpr (MINIMIZE) return evaluate(f, x) < evaluate(g, x);
-                else return evaluate(f, x) > evaluate(g, x);
-            };
-            bool left = node.fid == -1 || better(l);
-            bool right = node.fid == -1 || better(r - 1);
+            bool left = node.fid == -1 || better_at(fid, node.fid, l);
+            bool right = node.fid == -1 || better_at(fid, node.fid, r - 1);
             if (left == right) {
                 if (!left) return root;
-                if constexpr (PERSISTENT) return new_node({fid, node.l, node.r});
+                if constexpr (PERSISTENT) return new_node({fid, node.l, node.r, node.seg});
                 pool[c].fid = fid;
                 return root;
             }
 
             long long m = mid(l, r);
-            bool win = better(m);
+            bool win = better_at(fid, node.fid, m);
             bool go_right = left == win;
             l = go_right ? m : l;
             r = go_right ? r : m;
