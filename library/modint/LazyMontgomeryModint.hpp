@@ -18,6 +18,15 @@ struct LazyMontgomeryModInt {
     static_assert((mod & 1) == 1);
     u32 a;
     constexpr LazyMontgomeryModInt() : a(0) {}
+    template <class T> requires (is_integral_v<T> && sizeof(T) <= 4)
+    constexpr LazyMontgomeryModInt(T b) {
+        if constexpr (is_unsigned_v<T>) {
+            a = (u64(b) << 32) % mod;
+        } else {
+            // n2 < mod なので、負数を含め reduce の入力は [0, mod * 2^32) に収まる。
+            a = reduce(int64_t(b) * n2 + (int64_t(mod) << 31));
+        }
+    }
     constexpr LazyMontgomeryModInt(int64_t b)
         : a(reduce(u64(b % mod + mod) * n2)) {}
     static constexpr u32 reduce(u64 b) { return (b + u64(u32(b) * u32(-r)) * mod) >> 32; }
@@ -82,7 +91,16 @@ struct LazyMontgomeryModInt {
         return ret;
     }
     // 逆元と除算には素数の mod が必要。逆元を取る値と除数は 0 以外とする。
-    constexpr mint inverse() const { return pow(mod - 2); }
+    constexpr mint inverse() const {
+        // mod - 2 は奇数なので、最下位ビットの分を初期値に含める。
+        mint ret = *this, x = *this;
+#pragma GCC unroll 32
+        for (u32 e = (mod - 2) >> 1; e; e >>= 1) {
+            x *= x;
+            if (e & 1) ret *= x;
+        }
+        return ret;
+    }
     friend ostream& operator<<(ostream& os, const mint& b) { return os << b.get(); }
     friend istream& operator>>(istream& is, mint& b) {
         int64_t t;
