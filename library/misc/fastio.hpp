@@ -4,6 +4,10 @@
 struct MultiPrecisionInteger;
 
 namespace fastio {
+
+template <typename... Ts>
+bool rd(Ts&... values);
+
 namespace detail {
 
 inline constexpr size_t buffer_size = 1 << 16;
@@ -253,6 +257,16 @@ auto read(T& value) -> decltype(T::get_mod(), value.get(), bool()) {
     return true;
 }
 
+template <class T, class U>
+bool read(pair<T, U>& value) {
+    return fastio::rd(value.first, value.second);
+}
+
+template <class... Ts>
+bool read(tuple<Ts...>& values) {
+    return apply([](auto&... xs) { return fastio::rd(xs...); }, values);
+}
+
 template <class V>
 auto read(V& values) -> decltype(values.begin(), values.end(), bool()) {
     for (auto&& x : values) {
@@ -415,7 +429,7 @@ struct SeparatorKey {
 
 inline constexpr detail::SeparatorKey sep{};
 
-// vector は現在の要素数だけ、modint は long long の範囲で読み込む。
+// pair・tuple は先頭から順に、vector は現在の要素数だけ読み込む。modint は long long の範囲。
 // EOF や不正な値では false を返す。失敗した要素以降は変更しない。
 template <typename... Ts>
 bool rd(Ts&... values) {
