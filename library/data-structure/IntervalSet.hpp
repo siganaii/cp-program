@@ -131,6 +131,13 @@ public:
         total -= removed;
         return removed;
     }
+    /// it の指す区間全体を償却 O(1) で削除し、次の区間を返す。末尾なら end()。
+    /// it はこの集合の有効なイテレータで、end() でないこと。
+    const_iterator erase(const_iterator it) {
+        assert(it != end());
+        total -= length(it->first, it->second);
+        return ranges.erase(it);
+    }
     /// 一点の追加・削除。集合が変化したときだけ true。追加は x < T の最大値に限る。
     bool insert(T x) {
         assert(x < numeric_limits<T>::max());
