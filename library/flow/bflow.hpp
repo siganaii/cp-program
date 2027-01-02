@@ -5,7 +5,7 @@
 template <class Flow = long long, class Cost = long long>
 struct MinCostFlow {
 private:
-    static constexpr int SCALING_FACTOR = 2;
+    static constexpr int SCALING_FACTOR = 16;
     using V_id = uint32_t;
     using E_id = uint32_t;
     using i128 = __int128_t;
@@ -22,9 +22,8 @@ private:
     public:
         Edge() = default;
 
-        Edge(const V_id from, const V_id to, const Flow cap, const Cost cost,
-            const E_id rev)
-            : from(from), to(to), flow(0), cap(cap), cost(cost), rev(rev) {}
+        Edge(V_id u, V_id v, Flow capacity, Cost unit_cost, E_id reverse_id)
+            : from(u), to(v), flow(0), cap(capacity), cost(unit_cost), rev(reverse_id) {}
 
         [[nodiscard]] Flow residual_cap() const { return cap - flow; }
     };
@@ -38,13 +37,13 @@ public:
         const V_id v;
         const E_id e;
 
-        EdgePtr(const MinCostFlow *instance, const V_id v, const E_id e)
-            : instance(instance), v(v), e(e) {}
+        EdgePtr(const MinCostFlow *graph, V_id vertex, E_id index)
+            : instance(graph), v(vertex), e(index) {}
 
         [[nodiscard]] const Edge &edge() const { return instance->g[v][e]; }
         [[nodiscard]] const Edge &rev() const {
-            const Edge &e = edge();
-            return instance->g[e.to][e.rev];
+            const Edge &forward = edge();
+            return instance->g[forward.to][forward.rev];
         }
 
     public:
@@ -59,11 +58,11 @@ public:
 
 private:
     V_id n;
-    std::vector<std::vector<Edge>> g;
-    std::vector<Flow> b;
+    vector<vector<Edge>> g;
+    vector<Flow> b;
 
 public:
-    MinCostFlow(int n) : n(n) {
+    MinCostFlow(int vertex_count) : n(vertex_count) {
         g.resize(n);
         b.resize(n);
     }
@@ -75,8 +74,8 @@ public:
         return n - 1;
     }
 
-    std::vector<V_id> add_vertices(const size_t size) {
-        std::vector<V_id> ret;
+    vector<V_id> add_vertices(const size_t size) {
+        vector<V_id> ret;
         for (V_id i = 0; i < size; ++i) ret.emplace_back(n + i);
         n += size;
         g.resize(n);
@@ -97,15 +96,15 @@ public:
     void add_sink(const V_id v, const Flow amount) { b[v] -= amount; }
 
 private:
-    static Cost constexpr unreachable = std::numeric_limits<Cost>::max();
-    Cost farthest = 0;
+    static Cost constexpr unreachable = numeric_limits<Cost>::max();
     vector<Cost> potential, dist;
     vector<Edge *> parent;
-    priority_queue<pair<Cost,int>,vector<pair<Cost,int>>,greater<pair<Cost,int>>> pq;
-    vector<V_id> excess_vs, deficit_vs;
+    using Item = pair<Cost, V_id>;
+    vector<Item> heap;
+    vector<V_id> order;
+    vector<Flow> need;
     // オブジェクト自身へのポインタを保存せず、コピー・移動後も同じ辺を参照する。
     vector<pair<V_id, E_id>> edges;
-    Edge &rev(const Edge &e) { return g[e.to][e.rev]; }
 
     void push(Edge &e, const Flow amount) {
         e.flow += amount;
@@ -117,83 +116,100 @@ private:
     }
 
     bool dual(const Flow delta) {
+        order.clear();
+        size_t deficits = 0;
+        for (V_id v = 0; v < n; ++v) {
+            if (b[v] >= delta) order.push_back(v);
+            if (b[v] <= -delta) ++deficits;
+        }
+        if (order.empty() || !deficits) return false;
+
+        // order は距離確定順を兼ねる。簡約費用 0 の辺ではヒープを経由しない。
         dist.assign(n, unreachable);
         parent.assign(n, nullptr);
-        excess_vs.erase(
-            remove_if(excess_vs.begin(), excess_vs.end(), [&](const V_id v) { return b[v] < delta; }),
-            end(excess_vs));
-        deficit_vs.erase(
-            remove_if(deficit_vs.begin(), deficit_vs.end(), [&](const V_id v) { return b[v] > -delta; }),
-            deficit_vs.end());
-        for (const auto v : excess_vs) pq.emplace(dist[v] = 0, v);
-        farthest = 0;
-        size_t deficit_count = 0;
-        while (!pq.empty()) {
-            const auto [d, u] = pq.top();
-            pq.pop();
-            if (dist[u] < d) continue;
-            farthest = d;
-            if (b[u] <= -delta) ++deficit_count;
-            if (deficit_count >= deficit_vs.size()) break;
+        for (auto v : order) dist[v] = 0;
+        heap.clear();
+        Cost farthest = 0;
+        size_t head = 0, found = 0, built = 0;
+        auto cmp = [](const Item &x, const Item &y) { return x.first > y.first; };
+        while (head < order.size() || !heap.empty()) {
+            if (head == order.size()) {
+                // 最小値が必要になるまで、新しい候補のヒープへの挿入を遅らせる。
+                while (built < heap.size()) {
+                    ++built;
+                    push_heap(heap.begin(), heap.begin() + built, cmp);
+                }
+                pop_heap(heap.begin(), heap.end(), cmp);
+                --built;
+                auto [d, v] = heap.back();
+                heap.pop_back();
+                if (dist[v] < d) continue;
+                order.push_back(v);
+                farthest = d;
+            }
+            const auto u = order[head++];
+            if (b[u] <= -delta && ++found == deficits) break;
             for (auto &e : g[u]) {
                 if (e.residual_cap() < delta) continue;
                 const auto v = e.to;
-                const auto new_dist = d + residual_cost(u, v, e);
-                if (new_dist >= dist[v]) continue;
-                pq.emplace(dist[v] = new_dist, v);
+                const auto d = farthest + residual_cost(u, v, e);
+                if (d >= dist[v]) continue;
+                dist[v] = d;
                 parent[v] = &e;
+                if (d == farthest) order.push_back(v);
+                else heap.emplace_back(d, v);
             }
         }
-        pq = decltype(pq)();
-        for (V_id v = 0; v < n; ++v) {
-            potential[v] += std::min(dist[v], farthest);
-        }
-        return deficit_count > 0;
+        for (V_id v = 0; v < n; ++v) potential[v] += min(dist[v], farthest);
+        return found > 0;
     }
 
+    // 最短路森の各辺を往復 1 回ずつ処理する。O(V)。
     void primal(const Flow delta) {
-        for (const auto t : deficit_vs) {
-            if (dist[t] > farthest) continue;
-            Flow f = -b[t];
-            V_id v;
-            for (v = t; parent[v] != nullptr && f >= delta; v = parent[v]->from) {
-                f = std::min(f, parent[v]->residual_cap());
-            }
-            f = std::min(f, b[v]);
-            if (f < delta) continue;
-            for (v = t; parent[v] != nullptr;) {
-                auto &e = *parent[v];
-                push(e, f);
-                const size_t u = parent[v]->from;
-                parent[v] = nullptr;
-                v = u;
-            }
-            b[t] += f;
-            b[v] -= f;
+        // 子から親へ、親辺を通して満たせる部分木の需要を集計する。
+        // 合計が Flow を超えても、親辺の残余容量より多くは流せない。
+        constexpr Flow limit = numeric_limits<Flow>::max();
+        need.resize(n);
+        auto demand = [&](V_id v, Flow cap) {
+            return b[v] <= -delta ? -max<Flow>(b[v], -cap) : Flow(0);
+        };
+        for (auto v : order) need[v] = demand(v, limit);
+        for (auto it = order.rbegin(); it != order.rend(); ++it) {
+            const auto v = *it;
+            if (!parent[v] || !need[v]) continue;
+            const auto &e = *parent[v];
+            need[v] = min(need[v], e.residual_cap());
+            auto &total = need[e.from];
+            total += min<Flow>(need[v], limit - total);
+        }
+        // 親から子へ配る。受け取った頂点では need を子へ渡せる残量に置き換える。
+        for (auto v : order) {
+            if (!parent[v] || !need[v]) continue;
+            auto &e = *parent[v];
+            auto &supply = parent[e.from] ? need[e.from] : b[e.from];
+            const Flow f = min(supply, need[v]);
+            supply -= f;
+            push(e, f);
+            const Flow take = demand(v, f);
+            b[v] += take;
+            need[v] = f - take;
         }
     }
 
     void saturate_negative(const Flow delta) {
-        excess_vs.clear();
-        deficit_vs.clear();
         for (auto &es : g)
             for (auto &e : es) {
                 const Flow rcap = e.residual_cap();
-                const Cost rcost = residual_cost(e.from, e.to, e);
-                if (rcost < 0 && rcap >= delta) {
+                if (rcap >= delta && residual_cost(e.from, e.to, e) < 0) {
                     push(e, rcap);
                     b[e.from] -= rcap;
                     b[e.to] += rcap;
                 }
             }
-        for (V_id v = 0; v < n; ++v)
-            if (b[v] != 0) {
-                (b[v] > 0 ? excess_vs : deficit_vs).emplace_back(v);
-            }
     }
 
 public:
-    std::pair<bool, i128> solve() {
+    pair<bool, i128> solve() {
         potential.resize(n);
         for (auto &es : g)
             for (auto &e : es) {
@@ -206,7 +222,7 @@ public:
             }
         Flow inf_flow = 1;
         for (const auto &es : g)
-            for (const auto &e : es) inf_flow = std::max(inf_flow, e.residual_cap());
+            for (const auto &e : es) inf_flow = max(inf_flow, e.residual_cap());
         Flow delta = 1;
         while (delta <= inf_flow / SCALING_FACTOR) delta *= SCALING_FACTOR;
 
@@ -215,18 +231,12 @@ public:
             while (dual(delta)) primal(delta);
         }
 
-        i128 value = get_result_value<i128>();
-
-        if (excess_vs.empty() && deficit_vs.empty()) {
-            return {true, value};
-        } else {
-            return {false, value};
-        }
+        return {all_of(b.begin(), b.end(), [](Flow x) { return x == 0; }), get_result_value<i128>()};
     }
 
     template <class T>
     T get_result_value() const {
-        using Sum = std::conditional_t<std::is_integral<T>::value && (sizeof(T) < sizeof(i128)), i128, T>;
+        using Sum = conditional_t<is_integral<T>::value && (sizeof(T) < sizeof(i128)), i128, T>;
         Sum value = 0;
         // 元の辺だけを数え、正逆の辺を二重に足し込まない。
         for (const auto &[v, id] : edges) {
@@ -237,13 +247,13 @@ public:
     }
 
     // solve() が計算した双対変数を O(V) で返す。グラフ変更後は solve() を再実行する。
-    std::vector<Cost> get_potential() const {
+    vector<Cost> get_potential() const {
         assert(potential.size() == n);
         return potential;
     }
 
-    std::vector<EdgePtr> get_edges() const {
-        std::vector<EdgePtr> result;
+    vector<EdgePtr> get_edges() const {
+        vector<EdgePtr> result;
         result.reserve(edges.size());
         for (const auto &[v, id] : edges) result.emplace_back(EdgePtr{this, v, id});
         return result;
